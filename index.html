@@ -36,6 +36,15 @@ button{font:inherit;color:inherit}
 .modes button{min-height:40px;padding:0 12px;border:0;border-radius:7px;background:transparent;cursor:pointer;font-size:14px}
 .modes button[aria-pressed=true]{background:var(--acc);color:#fff}
 button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.asmgo{position:absolute;right:10px;top:10px;min-height:40px;padding:0 14px;border:0;border-radius:8px;background:var(--acc);color:#fff;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.asmgo[hidden],.asm[hidden]{display:none}
+.asm{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:color-mix(in srgb,var(--card) 92%,transparent);border:1px solid var(--line);border-radius:12px;padding:4px;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+.asm button{min-width:44px;min-height:44px;border:0;border-radius:8px;background:transparent;font-size:18px;cursor:pointer;color:inherit}
+.asm button:active{background:color-mix(in srgb,var(--acc) 18%,transparent)}
+#aplay{background:var(--acc);color:#fff}
+#astep{min-width:64px;text-align:center;font-variant-numeric:tabular-nums;font-size:15px;font-weight:600}
+.read.asmtxt span{display:block;max-width:560px;color:inherit;font-size:15px;line-height:1.4}
+.read.asmtxt span i{display:block;font-style:normal;color:var(--mute);font-size:13px;margin-top:3px}
 @media(max-width:600px){.top{padding:12px 12px 8px}.top p{font-size:14px}.wrap{padding:0 8px 16px}.stage{height:60vh;border-radius:8px}.hint{display:none}.read b{font-size:19px}.modes button{padding:0 9px;font-size:13px}}
 </style>
 <header class="top">
@@ -48,6 +57,14 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
     <div class="read"><b id="sel">Bir parça seç</b><span id="sub">Listeden seç ya da modelde parçaya dokun</span></div>
     <div id="load">Model yükleniyor…</div>
     <div class="hint">Döndür: bir parmak · Yakınlaştır: iki parmak · Seç: parçaya dokun</div>
+    <button class="asmgo" id="asmgo" hidden>▶ Montajı izle</button>
+    <div class="asm" id="asm" hidden>
+      <button id="aprev" aria-label="Önceki adım">◀</button>
+      <button id="aplay" aria-label="Oynat / durdur">⏵</button>
+      <span id="astep">1 / 1</span>
+      <button id="anext" aria-label="Sonraki adım">▶</button>
+      <button id="aexit" aria-label="Montajdan çık">✕</button>
+    </div>
     <div class="modes" hidden><button data-m="xray">Röntgen</button><button data-m="solid">Tüm modül</button><button data-m="part">Sadece parça</button></div>
   </section>
 <style>
@@ -173,7 +190,7 @@ function build(i){
     const mesh=new THREE.Mesh(ng,panel?mBase:mMetal);root.add(mesh);
     if(panel){ng.computeBoundingBox();const b=ng.boundingBox,v=b.getSize(new THREE.Vector3()),ctr=b.getCenter(new THREE.Vector3());
       const line=new THREE.LineSegments(new THREE.EdgesGeometry(g,30),lBase);root.add(line);
-      const it={c,objs:[mesh],line,ctr,dims:[v.x,v.y,v.z].map(x=>x*1000).sort((a,b)=>b-a),door:c==='S_DSLAB'||c==='DWR'};
+      const it={c,objs:[mesh],line,ctr,dims:[v.x,v.y,v.z].map(x=>x*1000).sort((a,b)=>b-a),door:c==='S_DSLAB'||c==='DWR',k:p.k||null,h:p.h||null};
       mesh.userData.it=it;(groups[c]??={items:[]}).items.push(it);}
     else{const k=CATS.find(x=>x.re.test(c));if(!k){mesh.visible=false;continue}(cats[k.k]??={objs:[],n:0}).objs.push(mesh);cats[k.k].n++;}
   }
@@ -188,6 +205,7 @@ function build(i){
   const front=new THREE.Vector3(.5,.25,1).normalize();
   ctl.target.copy(ctr);cam.position.copy(ctr).add(front.multiplyScalar(sz*1.15));cam.near=sz/300;cam.far=sz*20;cam.updateProjectionMatrix();
   ctl.minDistance=sz*.08;ctl.maxDistance=sz*3;goal.t=null;
+  asmStop();STEPS=steps(M);$('asmgo').hidden=STEPS.length<2;
   ui();
 }
 function ui(){
@@ -210,6 +228,7 @@ function ui(){
 }
 function sel(it){return picked&&picked.c===it.c&&(picked.i==null||groups[it.c].items[picked.i-1]===it)}
 function paint(){
+  if(ASM)return asmPaint();
   for(const c in groups)for(const it of groups[c].items){
     const hot=sel(it),ghost=picked&&!hot&&mode!=='solid',hide=picked&&!hot&&mode==='part';
     it.objs.forEach(o=>{o.material=hot?mHot:ghost?mDim:it.door?mDoor:mBase;o.visible=!hide});
@@ -226,7 +245,7 @@ function focus(){
   const dir=cam.position.clone().sub(ctl.target).normalize();
   goal.t=ctr;goal.p=ctr.clone().add(dir.multiplyScalar(r));
 }
-function pick(c,i){picked=c&&groups[c]?{c,i:i||null}:null;apply();}
+function pick(c,i){if(ASM)asmStop();picked=c&&groups[c]?{c,i:i||null}:null;apply();}
 function apply(){
   const s=$('sel');
   if(picked){const G=groups[picked.c],it=picked.i?[G.items[picked.i-1]]:G.items,lab=name(picked.c)+(picked.i&&G.items.length>1?' '+picked.i:'');
@@ -247,7 +266,7 @@ document.querySelector('.modes').onclick=e=>{const b=e.target.closest('button');
 const ray=new THREE.Raycaster();let down=null;
 cv.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
 cv.addEventListener('pointerup',e=>{
-  if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6||!root)return;
+  if(ASM||!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6||!root)return;
   const r=cv.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:-(e.clientY-r.top)/r.height*2+1},cam);
   const hit=ray.intersectObjects(root.children,false).find(h=>h.object.visible&&h.object.userData.it&&(!picked||mode==='solid'||sel(h.object.userData.it)||true));
   if(!hit){pick(null);return}
@@ -256,8 +275,73 @@ cv.addEventListener('pointerup',e=>{
 ctl.addEventListener('start',()=>{goal.t=null});
 addEventListener('hashchange',()=>{const h=decodeURIComponent(location.hash.slice(1)).toUpperCase();if(DATA)pick(groups[h]?h:null)});
 (function loop(){requestAnimationFrame(loop);
+  if(ANIM)asmTick();
   if(goal.t){ctl.target.lerp(goal.t,.12);cam.position.lerp(goal.p,.12);if(cam.position.distanceTo(goal.p)<1e-3)goal.t=null;}
   ctl.update();renderer.render(scene,cam)})();
+// ---------------------------------------------------------------- montaj simülasyonu (standart sıra)
+let STEPS=[],ASM=false,SI=0,ANIM=null,PLAY=null;
+const X=new THREE.Vector3(1,0,0),Y=new THREE.Vector3(0,1,0),Z=new THREE.Vector3(0,0,1);
+function steps(M){
+  const all=[];for(const c in groups)all.push(...groups[c].items);
+  const used=new Set(),S=[];
+  const take=f=>all.filter(it=>!used.has(it)&&f(it));
+  const add=(t,n,items,dir,k)=>{if(!items.length)return;items.forEach(i=>used.add(i));S.push({t,n,items,dir,k})};
+  const is=(...cs)=>it=>!it.k&&cs.includes(it.c);
+  add('Sol yan','Sol yanı iç yüzü yukarı bakacak şekilde düz zemine yatırın.',take(is('LF')),X.clone().negate());
+  add('Alt panel','Alt paneli kavelalarla sol yana oturtun, minifixleri hafif sıkın.',take(is('DE','BO')),X);
+  add('Bazalar','Ön ve arka bazayı yerine takın.',take(is('FT','BT')),X);
+  add('Arkalık','Arkalığı sol yan ve alt paneldeki kanallara sürün.',take(is('UB')),Y);
+  add('Üst panel ve kayıtlar','Üst panel ve kayıtları kavelalarla sol yana oturtun.',take(is('TO','NA','TS')),X);
+  add('Sağ yan','Sağ yanı kapatın; arkalığın kanala girdiğini kontrol edip bütün minifixleri sıkın.',take(is('RF')),X);
+  add('Diğer gövde parçaları','Kalan gövde parçalarını yerine takın.',take(it=>!it.k&&!['AS','S_DSLAB','DWR'].includes(it.c)),Z);
+  take(is('AS')).sort((a,b)=>a.ctr.y-b.ctr.y).forEach((it,i,a)=>add('Raf'+(a.length>1?' '+(i+1):''),'Raf pimlerini takın, rafı pimlerin üzerine yatırın.',[it],Z));
+  const gk=[...new Set(all.filter(it=>it.k).map(it=>it.k))];
+  const low=k=>Math.min(...all.filter(it=>it.k===k).map(it=>it.ctr.y));
+  const cek=gk.filter(k=>k[0]==='c').sort((a,b)=>low(a)-low(b)),kap=gk.filter(k=>k[0]==='k').sort((a,b)=>low(a)-low(b));
+  cek.forEach((k,i)=>add('Çekmece'+(cek.length>1?' '+(i+1):''),'Kasayı kurun (yanlar, ön, arka, alt), rayları takıp çekmeceyi sürün, kapağını bağlayın.',take(it=>it.k===k),Z,k));
+  kap.forEach((k,i)=>add('Kapak'+(kap.length>1?' '+(i+1):''),'Menteşe tabanlarını gövdeye takın, kapağı asıp boşluklarını ayarlayın.',take(it=>it.k===k),Z,k));
+  add('Diğer parçalar','Kalan parçaları yerine takın.',take(()=>true),Z);
+  const gh=M.gh||{};
+  for(const s of S){const h={};
+    for(const it of s.items)for(const [a,n] of Object.entries(it.h||{}))h[a]=(h[a]||0)+n;
+    if(s.k)for(const [a,n] of Object.entries(gh[s.k]||{}))h[a]=(h[a]||0)+n;
+    s.hw=Object.entries(h).map(([a,n])=>n+' × '+a).join(' · ');}
+  return S;
+}
+function asmShow(i,anim=true){
+  SI=Math.max(0,Math.min(STEPS.length-1,i));ANIM=anim?{t0:performance.now(),s:STEPS[SI]}:null;
+  if(!anim)STEPS.forEach(s=>s.items.forEach(it=>asmOff(it,0)));
+  STEPS.forEach((s,j)=>{if(j!==SI)s.items.forEach(it=>asmOff(it,0))});
+  const s=STEPS[SI],r=document.querySelector('.read');r.classList.add('asmtxt');
+  $('sel').textContent='Adım '+(SI+1)+' · '+s.t;$('sel').className='on';
+  $('sub').innerHTML=esc(s.n)+(s.hw?'<i>'+esc(s.hw)+'</i>':'');
+  $('astep').textContent=(SI+1)+' / '+STEPS.length;
+  asmPaint();if(ANIM)asmTick();
+}
+function asmOff(it,d){const v=it.adir.clone().multiplyScalar(d);it.objs.forEach(o=>o.position.copy(v));it.line.position.copy(v);}
+function asmPaint(){
+  STEPS.forEach((s,j)=>s.items.forEach(it=>{const hot=j===SI,show=j<=SI;
+    it.objs.forEach(o=>{o.visible=show;o.material=hot?mHot:it.door?mDoor:mBase});it.line.visible=show;it.line.material=hot?lHot:lBase;}));
+  for(const c of CATS)cats[c.k]?.objs.forEach(o=>o.visible=false);
+  document.querySelector('.modes').hidden=true;
+}
+function asmTick(){const t=Math.min(1,(performance.now()-ANIM.t0)/900),e=1-Math.pow(1-t,3),D=ALLSZ*.35*(1-e);
+  ANIM.s.items.forEach(it=>asmOff(it,D));if(t>=1)ANIM=null;}
+function asmStart(){picked=null;ASM=true;
+  STEPS.forEach(s=>s.items.forEach(it=>it.adir=s.dir));
+  $('asm').hidden=false;$('asmgo').hidden=true;goal.t=ALL.getCenter(new THREE.Vector3());
+  goal.p=goal.t.clone().add(cam.position.clone().sub(ctl.target).normalize().multiplyScalar(ALLSZ*1.5));
+  asmShow(0);asmPlay(true);}
+function asmPlay(on){clearInterval(PLAY);PLAY=null;$('aplay').textContent=on?'⏸':'⏵';
+  if(on){if(SI>=STEPS.length-1)asmShow(0);PLAY=setInterval(()=>{if(SI>=STEPS.length-1)return asmPlay(false);asmShow(SI+1)},2600);}}
+function asmStop(){if(!ASM)return;ASM=false;asmPlay(false);ANIM=null;
+  STEPS.forEach(s=>s.items.forEach(it=>asmOff(it,0)));
+  $('asm').hidden=true;$('asmgo').hidden=STEPS.length<2;document.querySelector('.read').classList.remove('asmtxt');}
+$('asmgo').onclick=asmStart;
+$('aprev').onclick=()=>{asmPlay(false);asmShow(SI-1)};
+$('anext').onclick=()=>{asmPlay(false);asmShow(SI+1)};
+$('aplay').onclick=()=>asmPlay(!PLAY);
+$('aexit').onclick=()=>{asmStop();apply()};
 // Dosya: is-<iş>/oda-<oda>.json (iş adı sadeleştirilir: Türkçe harf -> ASCII, boşluk -> -)
 const slug=s=>String(s).toLocaleLowerCase('tr').replace(/[çğıöşü]/g,c=>({ç:'c',ğ:'g',ı:'i',ö:'o',ş:'s',ü:'u'})[c]).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 const isd=Q.get('is')?'is-'+slug(Q.get('is'))+'/':'';
