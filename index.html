@@ -38,6 +38,7 @@ button{font:inherit;color:inherit}
 button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .asmgo{position:absolute;right:10px;bottom:10px;min-height:40px;padding:0 14px;border:0;border-radius:8px;background:var(--acc);color:#fff;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.18)}
 .asmgo[hidden],.asm[hidden]{display:none}
+.asmgo.up{bottom:66px}
 .asm{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:color-mix(in srgb,var(--card) 92%,transparent);border:1px solid var(--line);border-radius:12px;padding:4px;box-shadow:0 2px 10px rgba(0,0,0,.12)}
 .asm button{min-width:44px;min-height:44px;border:0;border-radius:8px;background:transparent;font-size:18px;cursor:pointer;color:inherit}
 .asm button:active{background:color-mix(in srgb,var(--acc) 18%,transparent)}
@@ -260,7 +261,7 @@ function paint(){
     it.line.material=hot?lHot:ghost?lDim:lBase;it.line.visible=!hide;}
   for(const c of CATS)cats[c.k]?.objs.forEach(o=>{o.visible=c.on&&!(picked&&mode==='part');o.material=picked&&mode!=='solid'?mDim:mMetal});
   document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
-  document.querySelector('.modes').hidden=!picked;
+  document.querySelector('.modes').hidden=!picked;$('asmgo').classList.toggle('up',!!picked);
 }
 function focus(){
   const box=new THREE.Box3();
