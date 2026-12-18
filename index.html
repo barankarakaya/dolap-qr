@@ -36,7 +36,7 @@ button{font:inherit;color:inherit}
 .modes button{min-height:40px;padding:0 12px;border:0;border-radius:7px;background:transparent;cursor:pointer;font-size:14px}
 .modes button[aria-pressed=true]{background:var(--acc);color:#fff}
 button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.asmgo{position:absolute;right:10px;top:10px;min-height:40px;padding:0 14px;border:0;border-radius:8px;background:var(--acc);color:#fff;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.asmgo{position:absolute;right:10px;bottom:10px;min-height:40px;padding:0 14px;border:0;border-radius:8px;background:var(--acc);color:#fff;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.18)}
 .asmgo[hidden],.asm[hidden]{display:none}
 .asm{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:color-mix(in srgb,var(--card) 92%,transparent);border:1px solid var(--line);border-radius:12px;padding:4px;box-shadow:0 2px 10px rgba(0,0,0,.12)}
 .asm button{min-width:44px;min-height:44px;border:0;border-radius:8px;background:transparent;font-size:18px;cursor:pointer;color:inherit}
@@ -45,12 +45,30 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 #astep{min-width:64px;text-align:center;font-variant-numeric:tabular-nums;font-size:15px;font-weight:600}
 .read.asmtxt span{display:block;max-width:560px;color:inherit;font-size:15px;line-height:1.4}
 .read.asmtxt span i{display:block;font-style:normal;color:var(--mute);font-size:13px;margin-top:3px}
+.scanbtn{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:var(--acc);color:#fff;font-size:15px;font-weight:700;cursor:pointer;align-self:center}
+#scan{position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#scan[hidden]{display:none}
+#scan video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#scan .frame{position:relative;width:min(68vw,320px);aspect-ratio:1;border:3px solid #fff;border-radius:18px;box-shadow:0 0 0 100vmax rgba(0,0,0,.45)}
+#scan .bar{position:absolute;left:0;right:0;bottom:0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;align-items:center;background:linear-gradient(transparent,rgba(0,0,0,.75))}
+#scanmsg{color:#fff;font-size:17px;font-weight:600;text-align:center;margin:0;max-width:440px}
+#scan .bar button{min-height:48px;min-width:160px;border:0;border-radius:10px;font-size:16px;font-weight:600;cursor:pointer}
+#scanx{background:rgba(255,255,255,.18);color:#fff}
+#scanbig{background:var(--acc);color:#fff}
+#scan h2{position:absolute;top:calc(16px + env(safe-area-inset-top));left:0;right:0;margin:0;text-align:center;color:#fff;font-size:20px}
 @media(max-width:600px){.top{padding:12px 12px 8px}.top p{font-size:14px}.wrap{padding:0 8px 16px}.stage{height:60vh;border-radius:8px}.hint{display:none}.read b{font-size:19px}.modes button{padding:0 9px;font-size:13px}}
 </style>
 <header class="top">
   <h1 id="ttl">Dolap parça görüntüleyici</h1>
   <p id="crumb">QR ile montaj görüntüleyici</p>
+  <button class="scanbtn" id="scanbtn">📷 Etiket okut</button>
 </header>
+<div id="scan" hidden>
+  <video id="vid" playsinline muted></video>
+  <h2>Parça etiketi okut</h2>
+  <div class="frame"></div>
+  <div class="bar"><p id="scanmsg">Kamera açılıyor…</p><button id="scanbig" hidden>Kamerayı aç</button><button id="scanx">Kapat</button></div>
+</div>
 <main class="wrap">
   <section class="stage">
     <canvas id="cv"></canvas>
@@ -143,6 +161,7 @@ const lBase=new THREE.LineBasicMaterial({color:0x3a3d42,transparent:true,opacity
 const lDim=new THREE.LineBasicMaterial({color:0x5c6066,transparent:true,opacity:.22,depthWrite:false});
 const lHot=new THREE.LineBasicMaterial({color:0x8a2a00});
 let STEPS=[],ASM=false,SI=0,ANIM=null,PLAY=null;
+let TAG=null,KOD=null,TAGI=null;
 let chosen=0,DATA=null,root=null,groups={},cats={},picked=null,mode='xray',mi=0,ALL=new THREE.Box3(),ALLSZ=1;
 const goal={t:null,p:null};
 function size(){const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
@@ -154,6 +173,7 @@ function fit(r){const v=cam.fov*Math.PI/360,h=Math.atan(Math.tan(v)*cam.aspect);
 
 // Doğru modülü bul: önce duvardaki konum (x, y), yoksa ölçü, en son dosyadaki sıra
 function chooseModule(){
+  if(TAG)return tagModule();
   const L=DATA.modules,num=k=>Q.has(k)&&Q.get(k)!==''?+String(Q.get(k)).replace(',','.'):null;
   const x=num('x'),y=num('y'),wall=num('duvar'),no=num('modul');
   if(DATA.kaynak==='cvj'){// iş dosyasından gelen veri: ad + yükseklik + ölçü + konum + numara ile eşleştir
@@ -194,7 +214,7 @@ function build(i){
     const mesh=new THREE.Mesh(ng,panel?mBase:mMetal);root.add(mesh);
     if(panel){ng.computeBoundingBox();const b=ng.boundingBox,v=b.getSize(new THREE.Vector3()),ctr=b.getCenter(new THREE.Vector3());
       const line=new THREE.LineSegments(new THREE.EdgesGeometry(g,30),lBase);root.add(line);
-      const it={c,objs:[mesh],line,ctr,dims:[v.x,v.y,v.z].map(x=>x*1000).sort((a,b)=>b-a),door:c==='S_DSLAB'||c==='DWR',k:p.k||null,h:p.h||null};
+      const it={c,objs:[mesh],line,ctr,dims:[v.x,v.y,v.z].map(x=>x*1000).sort((a,b)=>b-a),door:c==='S_DSLAB'||c==='DWR',k:p.k||null,h:p.h||null,ad:p.ad||''};
       mesh.userData.it=it;(groups[c]??={items:[]}).items.push(it);}
     else{const k=CATS.find(x=>x.re.test(c));if(!k){mesh.visible=false;continue}(cats[k.k]??={objs:[],n:0}).objs.push(mesh);cats[k.k].n++;}
   }
@@ -233,6 +253,7 @@ function ui(){
 function sel(it){return picked&&picked.c===it.c&&(picked.i==null||groups[it.c].items[picked.i-1]===it)}
 function paint(){
   if(ASM)return asmPaint();
+  if(TAGI&&!picked)return tagPaint();
   for(const c in groups)for(const it of groups[c].items){
     const hot=sel(it),ghost=picked&&!hot&&mode!=='solid',hide=picked&&!hot&&mode==='part';
     it.objs.forEach(o=>{o.material=hot?mHot:ghost?mDim:it.door?mDoor:mBase;o.visible=!hide});
@@ -249,7 +270,7 @@ function focus(){
   const dir=cam.position.clone().sub(ctl.target).normalize();
   goal.t=ctr;goal.p=ctr.clone().add(dir.multiplyScalar(r));
 }
-function pick(c,i){if(ASM)asmStop();picked=c&&groups[c]?{c,i:i||null}:null;apply();}
+function pick(c,i){if(ASM)asmStop();TAGI=null;picked=c&&groups[c]?{c,i:i||null}:null;apply();}
 function apply(){
   const s=$('sel');
   if(picked){const G=groups[picked.c],it=picked.i?[G.items[picked.i-1]]:G.items,lab=name(picked.c)+(picked.i&&G.items.length>1?' '+picked.i:'');
@@ -257,6 +278,7 @@ function apply(){
     $('sub').textContent=mm(it[0].dims)+' mm'+(it.length>1?' · '+it.length+' adet':'');
     $('pdl').innerHTML=dl({Parça:`<b>${esc(lab)}</b>`,Kod:esc(picked.c+(picked.i&&G.items.length>1?'-'+picked.i:'')),Ölçü:mm(it[0].dims)+' mm',
       Adet:picked.i&&G.items.length>1?'1 / '+G.items.length:String(it.length),Modül:esc(Q.get('ad')||'Modül '+(mi+1))});}
+  else if(TAGI)tagText();
   else{s.textContent='Bir parça seç';s.className='';$('sub').textContent='Listeden seç ya da modelde parçaya dokun';
     $('pdl').innerHTML=dl({Parça:'Henüz seçilmedi'});}
   document.querySelectorAll('.parts button').forEach(b=>b.setAttribute('aria-pressed',!!picked&&b.dataset.h===picked.c));
@@ -347,6 +369,7 @@ $('aplay').onclick=()=>asmPlay(!PLAY);
 $('aexit').onclick=()=>{asmStop();apply()};
 // Dosya: is-<iş>/oda-<oda>.json (iş adı sadeleştirilir: Türkçe harf -> ASCII, boşluk -> -)
 const slug=s=>String(s).toLocaleLowerCase('tr').replace(/[çğıöşü]/g,c=>({ç:'c',ğ:'g',ı:'i',ö:'o',ş:'s',ü:'u'})[c]).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+function load(){
 const isd=Q.get('is')?'is-'+slug(Q.get('is'))+'/':'';
 const files=Q.get('dosya')?[Q.get('dosya')]:isd?[...(Q.get('odaadi')?[isd+'oda-'+slug(Q.get('odaadi'))+'.json']:[]),isd+'oda-'+(Q.get('oda')||1)+'.json']:['is-proje/oda-1.json'];
 const file=files[files.length-1];
@@ -356,9 +379,92 @@ getFile().then(async r=>{const rd=r.body.getReader(),ch=[];let n=0;
   DATA=JSON.parse(await new Blob(ch).text());chosen=chooseModule();
   if(chosen<0){$('load').textContent='Bu dolap ('+(Q.get('ad')||'#'+(Q.get('modul')||'?'))+') yüklenen 3B dosyada bulunamadı. Bu işin 3B dosyası eksik ya da eski olabilir: işi Cabinet Vision\'da kaydet, yükleyici bir dakika içinde günceller. [dosya: '+usedFile+' · dolaplar: '+DATA.modules.map(m=>m.ad+' '+(m.cx??m.x)).join(', ')+' · QR: x='+(Q.get('x')||'-')+' y='+(Q.get('y')||'-')+' no='+(Q.get('modul')||'-')+']';
     $('ttl').textContent=Q.get('ad')||'Dolap bulunamadı';return;}
+  if(TAG){Q.set('ad',DATA.modules[chosen].ad||'Dolap');}
   $('load').remove();build(chosen);
-  const first=(Q.get('parca')||decodeURIComponent(location.hash.slice(1))).toUpperCase();if(groups[first])pick(first);
-}).catch(()=>{$('load').textContent='Bu odanın 3B dosyası bulunamadı ('+files.join(' / ')+'). İşi Cabinet Vision\'da kaydet ve yükleyici programın açık olduğundan emin ol; yükleme bir iki dakika sürebilir.'});
+  if(TAG){TAGI=tagItems();apply();}
+  const first=(Q.get('parca')||decodeURIComponent(location.hash.slice(1))).toUpperCase();if(!TAG&&groups[first])pick(first);
+}).catch(e=>{if(e instanceof Error&&DATA){$('load').textContent='Model açılırken hata: '+e.message;return;}
+  $('load').textContent='Bu odanın 3B dosyası bulunamadı ('+files.join(' / ')+'). İşi Cabinet Vision\'da kaydet ve yükleyici programın açık olduğundan emin ol; yükleme bir iki dakika sürebilir.'});
+}
+// ---------------------------------------------------------------- etiket (R kodu) ile parça bulma
+const nm=s=>slug(s||'').replace(/-/g,'');
+const pdims=p=>[p.b[3]-p.b[0],p.b[4]-p.b[1],p.b[5]-p.b[2]].map(Math.abs).sort((a,b)=>b-a);
+const near=(d,e,t=1)=>Math.abs(d[0]-e[0])<=t&&Math.abs(d[1]-e[1])<=t;
+const tagLW=()=>[TAG.l,TAG.w].sort((a,b)=>b-a);
+async function tagResolve(){
+  const r=(Q.get('r')||'').toLowerCase().trim(),m=r.match(/^(r\d+)[a-z]\d+$/);
+  if(!m)throw {msg:'Etiket kodu anlaşılamadı: '+r};
+  const res=await fetch('kod/'+m[1]+'.json?t='+Date.now(),{cache:'no-store'});
+  if(!res.ok)throw {msg:'Bu etiketin ('+r+') bilgisi henüz siteye yüklenmemiş. Homag raporunun Excel\'ini masaüstündeki exel klasörüne kaydedin; yükleyici açıkken 1-2 dakika içinde gelir.'};
+  KOD=await res.json();TAG=KOD.parcalar.find(p=>p.kodlar.includes(r));
+  if(!TAG)throw {msg:'Bu etiket kodu ('+r+') yüklenen raporda yok. Raporu yeniden alıp exel klasörüne kaydedin.'};
+  TAG.kod=r;Q.set('is',KOD.is);Q.set('odaadi',TAG.oda);Q.set('modul',TAG.kabin);
+}
+function tagModule(){
+  const L=DATA.modules,e=tagLW(),ad=nm(TAG.ad);
+  let C=L.map((m,i)=>i).filter(i=>L[i].parts.some(p=>nm(p.ad)===ad&&near(pdims(p),e)));
+  if(!C.length)C=L.map((m,i)=>i).filter(i=>L[i].parts.some(p=>nm(p.ad)===ad));
+  if(C.length<2)return C.length?C[0]:-1;
+  // aynı parçayı taşıyan birden çok dolap: kabin numarası sırası = dosyadaki sıra
+  const ks=[...new Set(KOD.parcalar.filter(x=>x.oda===TAG.oda&&nm(x.ad)===ad&&near([x.l,x.w].sort((a,b)=>b-a),e)).map(x=>+x.kabin))].sort((a,b)=>a-b);
+  C.sort((a,b)=>(L[a].sira||a)-(L[b].sira||b));
+  return C[Math.max(0,Math.min(C.length-1,ks.indexOf(+TAG.kabin)))];
+}
+function tagItems(){
+  const all=[];for(const c in groups)all.push(...groups[c].items);
+  const ad=nm(TAG.ad),e=tagLW();
+  let r=all.filter(it=>nm(it.ad||name(it.c))===ad&&near(it.dims,e));
+  if(!r.length)r=all.filter(it=>nm(it.ad||name(it.c))===ad);
+  return r;
+}
+const lTag=new THREE.LineBasicMaterial({color:0x24272c,transparent:true,opacity:.85});
+function tagPaint(){
+  for(const c in groups)for(const it of groups[c].items){const hot=TAGI.includes(it);
+    it.objs.forEach(o=>{o.visible=hot;o.material=mHot});it.line.visible=true;it.line.material=hot?lHot:lTag;}
+  for(const c of CATS)cats[c.k]?.objs.forEach(o=>o.visible=false);
+  document.querySelector('.modes').hidden=true;
+}
+function tagText(){
+  const M=DATA.modules[mi],st=STEPS.findIndex(s=>s.items.some(it=>TAGI.includes(it)));
+  const lw=tagLW().map(x=>Math.round(x*10)/10).join(' × ')+' mm';
+  $('sel').textContent=TAG.ad;$('sel').className='on';
+  $('sub').textContent=[M.ad+' · Kabin '+TAG.kabin,TAG.oda,lw,st>=0?'Montajın '+(st+1)+'. adımı':''].filter(Boolean).join(' · ')+
+    (TAGI.length>1?' · Bu dolapta '+TAGI.length+' eş parça var, hepsi işaretli':TAGI.length?'':' · Parça modelde bulunamadı');
+  $('pdl').innerHTML=dl({'Etiket kodu':'<b>'+esc(TAG.kod)+'</b>',Parça:esc(TAG.ad),Ölçü:esc(lw),Dolap:esc(M.ad),'Kabin no':esc(TAG.kabin),
+    Oda:esc(TAG.oda),İş:esc(KOD.is),'Montaj adımı':st>=0?String(st+1)+' / '+STEPS.length:'',Malzeme:esc(TAG.malz||'')});
+}
+// ---------------------------------------------------------------- kamera ile etiket okuma
+let DET=null,STREAM=null;
+async function scanStart(){
+  $('scan').hidden=false;$('scanbig').hidden=true;$('scanmsg').textContent='Kamera açılıyor…';
+  try{
+    STREAM=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}},audio:false});
+    const v=$('vid');v.srcObject=STREAM;await v.play();
+    if(!DET&&'BarcodeDetector' in window){try{if((await BarcodeDetector.getSupportedFormats()).includes('qr_code'))DET=new BarcodeDetector({formats:['qr_code']});}catch(e){}}
+    if(!DET&&!window.jsQR)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';s.onload=ok;s.onerror=no;document.head.appendChild(s);});
+    $('scanmsg').textContent='Etiketteki QR kodu çerçeveye getirin';
+    const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
+    const tick=async()=>{if($('scan').hidden)return;let t=null;
+      if(v.readyState>=2){
+        if(DET){try{const r=await DET.detect(v);if(r.length)t=r[0].rawValue;}catch(e){}}
+        else{const s=Math.min(1,720/Math.max(v.videoWidth,v.videoHeight));c.width=v.videoWidth*s|0;c.height=v.videoHeight*s|0;
+          x.drawImage(v,0,0,c.width,c.height);const r=jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height,{inversionAttempts:'dontInvert'});if(r)t=r.data;}}
+      if(t&&scanGot(t.trim()))return;setTimeout(tick,120);};
+    tick();
+  }catch(e){scanStop(true);$('scan').hidden=false;$('scanbig').hidden=false;
+    $('scanmsg').textContent='Kamera açılamadı. Tarayıcıya kamera izni verip tekrar deneyin.';}
+}
+function scanStop(keep){STREAM?.getTracks().forEach(t=>t.stop());STREAM=null;$('vid').srcObject=null;if(!keep)$('scan').hidden=true;}
+function scanGot(t){
+  if(/^r\d+[a-z]\d+$/i.test(t)){if(navigator.vibrate)navigator.vibrate(60);scanStop();location.href=location.pathname+'?r='+encodeURIComponent(t.toLowerCase());return true;}
+  if(/^https?:\/\/[^/]*github\.io\/dolap-qr\//i.test(t)){scanStop();location.href=t;return true;}
+  $('scanmsg').textContent='Bu QR bir parça etiketi değil ('+t.slice(0,30)+'). Parçanın etiketini okutun.';return false;
+}
+$('scanbtn').onclick=scanStart;$('scanbig').onclick=scanStart;$('scanx').onclick=()=>scanStop();
+// ---------------------------------------------------------------- başlangıç
+if(Q.get('r'))tagResolve().then(load,e=>{$('load').textContent=e.msg||'Etiket bilgisi alınamadı.';$('ttl').textContent='Etiket: '+Q.get('r');});
+else if(!Q.get('is')&&!Q.get('dosya')&&!Q.get('proje')){$('load').textContent='Parça etiketini okutmak için “Etiket okut”a basın.';$('ttl').textContent='Parça etiketi okut';scanStart();}
+else load();
 }
 </script>
 </body>
