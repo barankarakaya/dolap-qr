@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dolap parça görüntüleyici</title>
+<meta name="claude:search" content="Montaj föyündeki QR okutulunca o modülün 3B modelini açan ve parça listesinden ya da modele dokunarak seçilen parçayı turuncu gösteren sayfa. Proje, oda ve modül bilgileri adresten gelir; röntgen, tüm modül ve sadece parça görünümleri vardır. Atölye ve müşteri için QR ile dolap montaj görüntüleyici.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#ecedef);--mute:light-dark(#5c6066,#9a9ea6);--line:light-dark(#cfd1d5,#2c2f34);--acc:#ff4f00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+h1{font-weight:600;font-size:clamp(22px,3.4vw,34px);line-height:1.05;margin:0}
+button{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{max-width:1240px;margin:0 auto;padding:16px 16px 10px;display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline;justify-content:space-between}
+.top p{margin:0;color:var(--mute);font-size:15px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px 24px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px}
+@media(max-width:860px){.wrap{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;height:min(70vh,760px);min-height:400px;background:radial-gradient(120% 90% at 50% 35%,light-dark(#ffffff,#2a2d31),light-dark(#dfe1e4,#16181a));border:1px solid var(--line);border-radius:10px;overflow:hidden}
+#cv{width:100%;height:100%;display:block;touch-action:none}
+.read{position:absolute;left:14px;top:12px;right:14px;pointer-events:none}
+.read b{display:block;font-size:22px;font-weight:600}
+.read span{color:var(--mute);font-size:14px}
+.read b.on{color:var(--acc)}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:15px;text-align:center;padding:20px}
+.hint{position:absolute;left:14px;bottom:12px;color:var(--mute);font-size:13px;pointer-events:none}
+.modes{position:absolute;right:10px;bottom:10px;display:flex;gap:4px;background:color-mix(in srgb,var(--card) 88%,transparent);border:1px solid var(--line);border-radius:10px;padding:4px}
+.modes[hidden]{display:none}
+.modes button{min-height:40px;padding:0 12px;border:0;border-radius:7px;background:transparent;cursor:pointer;font-size:14px}
+.modes button[aria-pressed=true]{background:var(--acc);color:#fff}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(max-width:600px){.top{padding:12px 12px 8px}.top p{font-size:14px}.wrap{padding:0 8px 16px}.stage{height:60vh;border-radius:8px}.hint{display:none}.read b{font-size:19px}.modes button{padding:0 9px;font-size:13px}}
+</style>
+<header class="top">
+  <h1 id="ttl">Dolap parça görüntüleyici</h1>
+  <p id="crumb">QR ile montaj görüntüleyici</p>
+</header>
+<main class="wrap">
+  <section class="stage">
+    <canvas id="cv"></canvas>
+    <div class="read"><b id="sel">Bir parça seç</b><span id="sub">Listeden seç ya da modelde parçaya dokun</span></div>
+    <div id="load">Model yükleniyor…</div>
+    <div class="hint">Döndür: bir parmak · Yakınlaştır: iki parmak · Seç: parçaya dokun</div>
+    <div class="modes" hidden><button data-m="xray">Röntgen</button><button data-m="solid">Tüm modül</button><button data-m="part">Sadece parça</button></div>
+  </section>
+<style>
+aside{display:flex;flex-direction:column;gap:12px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.box h2{font-size:15px;font-weight:600;margin:0 0 10px}
+.box h2 small{font-weight:400;color:var(--mute);font-size:12px;margin-left:6px}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:14px}
+dt{color:var(--mute)}dd{margin:0}
+.hot{border-color:var(--acc)}.hot dd b{color:var(--acc)}
+.parts{display:flex;flex-direction:column}
+.parts button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;min-height:48px;text-align:left;padding:6px 10px;border:0;border-top:1px solid var(--line);background:transparent;cursor:pointer;font-size:15px}
+.parts button:first-child{border-top:0}
+.parts button small{color:var(--mute);font-size:12px;grid-column:1}
+.parts button em{font-style:normal;color:var(--mute);font-size:13px;grid-row:1/3;grid-column:2}
+.parts button[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 13%,transparent);border-radius:8px}
+.parts button[aria-pressed=true] span{color:var(--acc);font-weight:600}
+.mods{display:flex;flex-wrap:wrap;gap:6px}
+.mods button{min-height:40px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;cursor:pointer;font-size:13px;text-align:left}
+.mods button[aria-pressed=true]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 13%,transparent)}
+.tog{display:flex;flex-direction:column;gap:2px}
+.tog label{display:flex;gap:10px;align-items:center;min-height:38px;font-size:15px;cursor:pointer}
+.tog input{width:20px;height:20px;accent-color:var(--acc)}
+.tog em{margin-left:auto;font-style:normal;color:var(--mute);font-size:14px}
+.note{color:var(--mute);font-size:13px;margin:10px 0 0}
+</style>
+  <aside>
+    <div class="box hot"><h2>Seçilen parça</h2><dl id="pdl"><dt>Parça</dt><dd>Henüz seçilmedi</dd></dl></div>
+    <div class="box"><h2>Parçalar<small>dokun: dolapta göster</small></h2><div class="parts" id="parts"></div></div>
+    <div class="box"><h2>Modül bilgisi</h2><dl id="mdl"></dl></div>
+    <div class="box"><h2>Donanım ve işlemler<small>3B'de göster</small></h2><div class="tog" id="tog"></div>
+      <p class="note">Adlar Cabinet Vision kodlarından çıkarıldı; bazıları tahmini.</p></div>
+    <div class="box" id="mbox"><h2>Bu dosyadaki modüller<small>deneme için</small></h2><div class="mods" id="mods"></div></div>
+  </aside>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// Parça kodları -> montaj föyündeki adlar (Cabinet Vision kodları)
+const NAMES={LF:'Sol Yan',RF:'Sağ Yan',TO:'Üst Panel',DE:'Alt Panel',BO:'Alt Panel',UB:'Arkalık',FT:'Ön Baza',BT:'Arka Baza',TS:'Üst Kayıt',NA:'Askı Kayıdı',
+ AS:'Raf',FS:'Sabit Raf',DWR:'Çekmece Kapak',S_DSLAB:'Kapak',BS:'Çekm Yan Panel',BF:'Çekm Ön Panel',BBK:'Çekm Arka Panel',BBT:'Çekm Alt Panel'};
+const ORDER=['S_DSLAB','DWR','LF','RF','TO','DE','BO','UB','AS','FS','TS','NA','FT','BT','BS','BF','BBK','BBT'];
+const CATS=[
+ {k:'hinge',t:'Menteşeler',re:/^_H(GARM|GBASE|PPNL)$|HOLEMASTER/,on:true},
+ {k:'pull',t:'Kulp / krom parçalar',re:/^CHROME$/,on:true},
+ {k:'rail',t:'Çekmece rayları',re:/MEM$/,on:true},
+ {k:'bore',t:'Raf pimi / sıra delikleri',re:/LBORE$/,on:false},
+ {k:'gbore',t:'Diğer delikler',re:/BORE/,on:false},
+ {k:'join',t:'Bağlantı elemanları (minifix, kavela)',re:/IJOINT|IJCONN|DADOCONN|BORECONN/,on:false},
+ {k:'band',t:'Kenar bantları',re:/BAND|BNDEX|BNDC/,on:false},
+ {k:'dado',t:'Kanallar',re:/DADO$/,on:false}];
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const dl=o=>Object.entries(o).filter(([,v])=>v!=null&&v!=='').map(([k,v])=>`<dt>${esc(k)}</dt><dd>${v}</dd>`).join('');
+// QR'dan gelen bilgiler: ?modul=1&w=1000&h=2100&d=600&proje=..&oda=..&ad=..&govde=..&malzeme=..&kapak=..&parca=LF
+const Q=new URLSearchParams(location.search);
+const cv=$('cv'),stage=cv.parentElement;
+const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(32,1,0.01,100);
+scene.add(new THREE.HemisphereLight(0xffffff,0xb9b2a8,0.75));
+const sun=new THREE.DirectionalLight(0xffffff,0.85);sun.position.set(2.5,4,3.5);scene.add(sun);
+const fill=new THREE.DirectionalLight(0xdfe8ff,0.35);fill.position.set(-3,1.5,-2);scene.add(fill);
+const ctl=new THREE.OrbitControls(cam,cv);ctl.enableDamping=true;ctl.dampingFactor=.08;ctl.rotateSpeed=.8;
+const C=x=>new THREE.Color(x).convertSRGBToLinear();
+const off={polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1};
+const mBase=new THREE.MeshStandardMaterial({color:C(0xf2f0eb),roughness:.55,...off});
+const mDoor=new THREE.MeshStandardMaterial({color:C(0xfbfaf7),roughness:.4,...off});
+const mDim=new THREE.MeshStandardMaterial({color:C(0xe9e7e2),roughness:.6,transparent:true,opacity:.12,depthWrite:false});
+const mHot=new THREE.MeshStandardMaterial({color:C(0xff5a0a),emissive:C(0xff4f00),emissiveIntensity:.22,roughness:.45,...off});
+const mMetal=new THREE.MeshStandardMaterial({color:C(0x8c9096),roughness:.35,metalness:.6});
+const lBase=new THREE.LineBasicMaterial({color:0x3a3d42,transparent:true,opacity:.55});
+const lDim=new THREE.LineBasicMaterial({color:0x5c6066,transparent:true,opacity:.22,depthWrite:false});
+const lHot=new THREE.LineBasicMaterial({color:0x8a2a00});
+let chosen=0,DATA=null,root=null,groups={},cats={},picked=null,mode='xray',mi=0,ALL=new THREE.Box3(),ALLSZ=1;
+const goal={t:null,p:null};
+function size(){const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
+const ro=new ResizeObserver(size);ro.observe(stage);
+const name=c=>NAMES[c]||c;
+const mm=v=>v.map(x=>Math.round(x)).join(' × ');
+
+// Doğru modülü bul: önce duvardaki konum (x, y), yoksa ölçü, en son dosyadaki sıra
+function chooseModule(){
+  const L=DATA.modules,num=k=>Q.has(k)&&Q.get(k)!==''?+String(Q.get(k)).replace(',','.'):null;
+  const x=num('x'),y=num('y'),wall=num('duvar');
+  if(x!=null){let best=-1,bd=1e9;
+    L.forEach((m,i)=>{if(m.x==null||(wall&&m.wall&&m.wall!==wall))return;const d=Math.abs(m.x-x)+Math.abs((m.y||0)-(y||0));if(d<bd){bd=d;best=i}});
+    if(best>=0&&bd<=40)return best;}
+  const want=['w','h','d'].map(num);
+  if(want.every(v=>v!=null)){const j=L.findIndex(m=>m.dims.every((v,k)=>Math.abs(v-want[k])<=5));if(j>=0)return j;}
+  return Math.min(Math.max((num('sira')||1)-1,0),L.length-1);
+}
+function build(i){
+  if(root){scene.remove(root);root.traverse(o=>{o.geometry?.dispose()});}
+  mi=i;root=new THREE.Group();scene.add(root);groups={};cats={};picked=null;
+  const M=DATA.modules[i],hasDWR=M.parts.some(p=>p.c==='DWR');
+  for(const p of M.parts){
+    const c=p.c;if(!c||c==='WALL')continue;
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(p.p.map(v=>v/1000),3));g.setIndex(p.i);
+    const ng=g.toNonIndexed();ng.computeVertexNormals();
+    const panel=NAMES[c]&&!(c==='S_DSLAB'&&hasDWR);
+    const mesh=new THREE.Mesh(ng,panel?mBase:mMetal);root.add(mesh);
+    if(panel){ng.computeBoundingBox();const b=ng.boundingBox,v=b.getSize(new THREE.Vector3()),ctr=b.getCenter(new THREE.Vector3());
+      const line=new THREE.LineSegments(new THREE.EdgesGeometry(g,30),lBase);root.add(line);
+      const it={c,objs:[mesh],line,ctr,dims:[v.x,v.y,v.z].map(x=>x*1000).sort((a,b)=>b-a),door:c==='S_DSLAB'||c==='DWR'};
+      mesh.userData.it=it;(groups[c]??={items:[]}).items.push(it);}
+    else{const k=CATS.find(x=>x.re.test(c));if(!k){mesh.visible=false;continue}(cats[k.k]??={objs:[],n:0}).objs.push(mesh);cats[k.k].n++;}
+  }
+  for(const c in groups)groups[c].items.sort((a,b)=>b.ctr.y-a.ctr.y||a.ctr.x-b.ctr.x);
+  const box=new THREE.Box3().setFromObject(root),ctr=box.getCenter(new THREE.Vector3()),dim=box.getSize(new THREE.Vector3()),sz=dim.length();
+  ALL.copy(box);ALLSZ=sz;
+  const sc=document.createElement('canvas');sc.width=sc.height=128;const x=sc.getContext('2d'),gr=x.createRadialGradient(64,64,4,64,64,64);
+  gr.addColorStop(0,'rgba(0,0,0,.32)');gr.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=gr;x.fillRect(0,0,128,128);
+  const sh=new THREE.Mesh(new THREE.PlaneGeometry(dim.x*1.9,dim.z*2.4),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sc),transparent:true,depthWrite:false}));
+  sh.rotation.x=-Math.PI/2;sh.position.set(ctr.x,box.min.y-.002,ctr.z);root.add(sh);
+  // önden, hafif sağdan bak (Cabinet Vision'da ön yüz +Z yönünde)
+  const front=new THREE.Vector3(.5,.25,1).normalize();
+  ctl.target.copy(ctr);cam.position.copy(ctr).add(front.multiplyScalar(sz*1.15));cam.near=sz/300;cam.far=sz*20;cam.updateProjectionMatrix();
+  ctl.minDistance=sz*.08;ctl.maxDistance=sz*3;goal.t=null;
+  ui();
+}
+function ui(){
+  const M=DATA.modules[mi];
+  const own=mi===chosen,ad=own&&Q.get('ad')||'Modül '+(mi+1),oda=Q.get('odaadi')||(Q.get('oda')?'Oda '+Q.get('oda'):'');
+  $('ttl').textContent=(own&&Q.get('modul')?'#'+Q.get('modul')+' ':'')+ad;
+  $('crumb').textContent=[Q.get('is')||Q.get('proje'),oda].filter(Boolean).join(' · ')||mm(M.dims)+' mm';
+  $('mdl').innerHTML=dl({Proje:esc(Q.get('is')||Q.get('proje')||''),Oda:esc(oda),Modül:esc(ad),Ölçü:mm(M.dims)+' mm',
+    Konum:M.x!=null?esc('Duvar '+M.wall+' · x '+M.x+' · y '+M.y):'',
+    Gövde:esc(Q.get('govde')||''),'Gövde malzemesi':esc(Q.get('malzeme')||''),Kapak:esc(Q.get('kapak')||''),'Kapak malzemesi':esc(Q.get('kapakmalz')||'')});
+  const html=[];
+  for(const c of [...ORDER,...Object.keys(groups).filter(c=>!ORDER.includes(c))]){const G=groups[c];if(!G)continue;
+    const n=G.items.length,d=G.items[0].dims;
+    html.push(`<button data-h="${c}"><span>${esc(name(c))}</span><small>${esc(c)}${n>1?' · '+n+' adet':''}</small><em>${mm(d.slice(0,2))}</em></button>`);}
+  $('parts').innerHTML=html.join('');
+  $('tog').innerHTML=CATS.filter(c=>cats[c.k]).map(c=>`<label><input type="checkbox" id="t-${c.k}" data-k="${c.k}" ${c.on?'checked':''}>${c.t}<em>${cats[c.k].n}</em></label>`).join('');
+  $('mods').innerHTML=DATA.modules.map((m,i)=>`<button data-i="${i}" aria-pressed="${i===mi}">Modül ${i+1}<br><small>${mm(m.dims)}</small></button>`).join('');
+  $('mbox').hidden=DATA.modules.length<2;
+  apply();
+}
+function sel(it){return picked&&picked.c===it.c&&(picked.i==null||groups[it.c].items[picked.i-1]===it)}
+function paint(){
+  for(const c in groups)for(const it of groups[c].items){
+    const hot=sel(it),ghost=picked&&!hot&&mode!=='solid',hide=picked&&!hot&&mode==='part';
+    it.objs.forEach(o=>{o.material=hot?mHot:ghost?mDim:it.door?mDoor:mBase;o.visible=!hide});
+    it.line.material=hot?lHot:ghost?lDim:lBase;it.line.visible=!hide;}
+  for(const c of CATS)cats[c.k]?.objs.forEach(o=>{o.visible=c.on&&!(picked&&mode==='part');o.material=picked&&mode!=='solid'?mDim:mMetal});
+  document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
+  document.querySelector('.modes').hidden=!picked;
+}
+function focus(){
+  const box=new THREE.Box3();
+  if(picked){const G=groups[picked.c];(picked.i?[G.items[picked.i-1]]:G.items).forEach(it=>it.objs.forEach(o=>box.expandByObject(o)));}
+  else box.copy(ALL);
+  const ctr=box.getCenter(new THREE.Vector3()),r=picked&&mode==='part'?box.getSize(new THREE.Vector3()).length()*1.3:ALLSZ*1.15;
+  const dir=cam.position.clone().sub(ctl.target).normalize();
+  goal.t=ctr;goal.p=ctr.clone().add(dir.multiplyScalar(r));
+}
+function pick(c,i){picked=c&&groups[c]?{c,i:i||null}:null;apply();}
+function apply(){
+  const s=$('sel');
+  if(picked){const G=groups[picked.c],it=picked.i?[G.items[picked.i-1]]:G.items,lab=name(picked.c)+(picked.i&&G.items.length>1?' '+picked.i:'');
+    s.textContent=lab;s.className='on';
+    $('sub').textContent=mm(it[0].dims)+' mm'+(it.length>1?' · '+it.length+' adet':'');
+    $('pdl').innerHTML=dl({Parça:`<b>${esc(lab)}</b>`,Kod:esc(picked.c+(picked.i&&G.items.length>1?'-'+picked.i:'')),Ölçü:mm(it[0].dims)+' mm',
+      Adet:picked.i&&G.items.length>1?'1 / '+G.items.length:String(it.length),Modül:esc(Q.get('ad')||'Modül '+(mi+1))});}
+  else{s.textContent='Bir parça seç';s.className='';$('sub').textContent='Listeden seç ya da modelde parçaya dokun';
+    $('pdl').innerHTML=dl({Parça:'Henüz seçilmedi'});}
+  document.querySelectorAll('.parts button').forEach(b=>b.setAttribute('aria-pressed',!!picked&&b.dataset.h===picked.c));
+  paint();focus();
+}
+$('parts').onclick=e=>{const b=e.target.closest('button');if(!b)return;pick(picked&&picked.c===b.dataset.h&&!picked.i?null:b.dataset.h);};
+$('tog').onchange=e=>{const c=CATS.find(x=>x.k===e.target.dataset.k);c.on=e.target.checked;paint();};
+$('mods').onclick=e=>{const b=e.target.closest('button');if(b)build(+b.dataset.i);};
+document.querySelector('.modes').onclick=e=>{const b=e.target.closest('button');if(!b)return;mode=b.dataset.m;paint();focus();};
+// modelde parçaya dokunarak seçme
+const ray=new THREE.Raycaster();let down=null;
+cv.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
+cv.addEventListener('pointerup',e=>{
+  if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6||!root)return;
+  const r=cv.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:-(e.clientY-r.top)/r.height*2+1},cam);
+  const hit=ray.intersectObjects(root.children,false).find(h=>h.object.visible&&h.object.userData.it&&(!picked||mode==='solid'||sel(h.object.userData.it)||true));
+  if(!hit){pick(null);return}
+  const it=hit.object.userData.it,G=groups[it.c];pick(it.c,G.items.length>1?G.items.indexOf(it)+1:null);
+});
+ctl.addEventListener('start',()=>{goal.t=null});
+addEventListener('hashchange',()=>{const h=decodeURIComponent(location.hash.slice(1)).toUpperCase();if(DATA)pick(groups[h]?h:null)});
+(function loop(){requestAnimationFrame(loop);
+  if(goal.t){ctl.target.lerp(goal.t,.12);cam.position.lerp(goal.p,.12);if(cam.position.distanceTo(goal.p)<1e-3)goal.t=null;}
+  ctl.update();renderer.render(scene,cam)})();
+// Dosya: is-<iş>/oda-<oda>.json (iş adı sadeleştirilir: Türkçe harf -> ASCII, boşluk -> -)
+const slug=s=>String(s).toLocaleLowerCase('tr').replace(/[çğıöşü]/g,c=>({ç:'c',ğ:'g',ı:'i',ö:'o',ş:'s',ü:'u'})[c]).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const file=Q.get('dosya')||(Q.get('is')?'is-'+slug(Q.get('is'))+'/oda-'+(Q.get('oda')||1)+'.json':'is-proje/oda-1.json');
+fetch(file).then(async r=>{
+  if(!r.ok)throw 0;const rd=r.body.getReader(),ch=[];let n=0;
+  for(;;){const {done,value}=await rd.read();if(done)break;ch.push(value);n+=value.length;$('load').textContent='Model yükleniyor… '+(n/1048576).toFixed(1)+' MB';}
+  DATA=JSON.parse(await new Blob(ch).text());$('load').remove();chosen=chooseModule();build(chosen);
+  const first=(Q.get('parca')||decodeURIComponent(location.hash.slice(1))).toUpperCase();if(groups[first])pick(first);
+}).catch(()=>{$('load').textContent='Bu modülün 3B dosyası bulunamadı ('+file+').'});
+}
+</script>
+</body>
+</html>
