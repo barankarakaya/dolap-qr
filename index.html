@@ -142,12 +142,15 @@ const mMetal=new THREE.MeshStandardMaterial({color:C(0x8c9096),roughness:.35,met
 const lBase=new THREE.LineBasicMaterial({color:0x3a3d42,transparent:true,opacity:.55});
 const lDim=new THREE.LineBasicMaterial({color:0x5c6066,transparent:true,opacity:.22,depthWrite:false});
 const lHot=new THREE.LineBasicMaterial({color:0x8a2a00});
+let STEPS=[],ASM=false,SI=0,ANIM=null,PLAY=null;
 let chosen=0,DATA=null,root=null,groups={},cats={},picked=null,mode='xray',mi=0,ALL=new THREE.Box3(),ALLSZ=1;
 const goal={t:null,p:null};
 function size(){const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
 const ro=new ResizeObserver(size);ro.observe(stage);
 const DESC={};const name=c=>DESC[c]||NAMES[c]||c;
 const mm=v=>v.map(x=>Math.round(x)).join(' × ');
+// küre yarıçapı r olan nesnenin ekrana tam sığması için kamera uzaklığı (dar telefon ekranı dahil)
+function fit(r){const v=cam.fov*Math.PI/360,h=Math.atan(Math.tan(v)*cam.aspect);return r/Math.sin(Math.min(v,h))*1.05;}
 
 // Doğru modülü bul: önce duvardaki konum (x, y), yoksa ölçü, en son dosyadaki sıra
 function chooseModule(){
@@ -173,6 +176,7 @@ function chooseModule(){
   return Math.min(Math.max((num('sira')||1)-1,0),L.length-1);
 }
 function build(i){
+  size();
   if(root){scene.remove(root);root.traverse(o=>{o.geometry?.dispose()});}
   mi=i;root=new THREE.Group();scene.add(root);groups={};cats={};picked=null;
   const M=DATA.modules[i],hasDWR=M.parts.some(p=>p.c==='DWR');
@@ -203,8 +207,8 @@ function build(i){
   sh.rotation.x=-Math.PI/2;sh.position.set(ctr.x,box.min.y-.002,ctr.z);root.add(sh);
   // önden, hafif sağdan bak (Cabinet Vision'da ön yüz +Z yönünde)
   const front=new THREE.Vector3(.5,.25,1).normalize();
-  ctl.target.copy(ctr);cam.position.copy(ctr).add(front.multiplyScalar(sz*1.15));cam.near=sz/300;cam.far=sz*20;cam.updateProjectionMatrix();
-  ctl.minDistance=sz*.08;ctl.maxDistance=sz*3;goal.t=null;
+  ctl.target.copy(ctr);cam.position.copy(ctr).add(front.multiplyScalar(fit(sz/2)));cam.near=sz/300;cam.far=sz*20;cam.updateProjectionMatrix();
+  ctl.minDistance=sz*.08;ctl.maxDistance=fit(sz/2)*3;goal.t=null;
   asmStop();STEPS=steps(M);$('asmgo').hidden=STEPS.length<2;
   ui();
 }
@@ -241,7 +245,7 @@ function focus(){
   const box=new THREE.Box3();
   if(picked){const G=groups[picked.c];(picked.i?[G.items[picked.i-1]]:G.items).forEach(it=>it.objs.forEach(o=>box.expandByObject(o)));}
   else box.copy(ALL);
-  const ctr=box.getCenter(new THREE.Vector3()),r=picked&&mode==='part'?box.getSize(new THREE.Vector3()).length()*1.3:ALLSZ*1.15;
+  const ctr=box.getCenter(new THREE.Vector3()),r=picked&&mode==='part'?fit(box.getSize(new THREE.Vector3()).length()*.65):fit(ALLSZ/2);
   const dir=cam.position.clone().sub(ctl.target).normalize();
   goal.t=ctr;goal.p=ctr.clone().add(dir.multiplyScalar(r));
 }
@@ -279,7 +283,6 @@ addEventListener('hashchange',()=>{const h=decodeURIComponent(location.hash.slic
   if(goal.t){ctl.target.lerp(goal.t,.12);cam.position.lerp(goal.p,.12);if(cam.position.distanceTo(goal.p)<1e-3)goal.t=null;}
   ctl.update();renderer.render(scene,cam)})();
 // ---------------------------------------------------------------- montaj simülasyonu (standart sıra)
-let STEPS=[],ASM=false,SI=0,ANIM=null,PLAY=null;
 const X=new THREE.Vector3(1,0,0),Y=new THREE.Vector3(0,1,0),Z=new THREE.Vector3(0,0,1);
 function steps(M){
   const all=[];for(const c in groups)all.push(...groups[c].items);
@@ -330,7 +333,7 @@ function asmTick(){const t=Math.min(1,(performance.now()-ANIM.t0)/900),e=1-Math.
 function asmStart(){picked=null;ASM=true;
   STEPS.forEach(s=>s.items.forEach(it=>it.adir=s.dir));
   $('asm').hidden=false;$('asmgo').hidden=true;goal.t=ALL.getCenter(new THREE.Vector3());
-  goal.p=goal.t.clone().add(cam.position.clone().sub(ctl.target).normalize().multiplyScalar(ALLSZ*1.5));
+  goal.p=goal.t.clone().add(cam.position.clone().sub(ctl.target).normalize().multiplyScalar(fit(ALLSZ/2)*1.15));
   asmShow(0);asmPlay(true);}
 function asmPlay(on){clearInterval(PLAY);PLAY=null;$('aplay').textContent=on?'⏸':'⏵';
   if(on){if(SI>=STEPS.length-1)asmShow(0);PLAY=setInterval(()=>{if(SI>=STEPS.length-1)return asmPlay(false);asmShow(SI+1)},2600);}}
