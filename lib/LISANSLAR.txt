@@ -1,0 +1,2 @@
+three.js r128 ve OrbitControls: MIT lisansi (c) 2010-2021 three.js authors - https://github.com/mrdoob/three.js
+jsQR 1.4.0: Apache License 2.0 (c) Cosmo Wolfe - https://github.com/cozmo/jsQR

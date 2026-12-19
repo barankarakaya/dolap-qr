@@ -119,8 +119,10 @@ dt{color:var(--mute)}dd{margin:0}
     <div class="box" id="mbox"><h2>Bu dosyadaki modüller<small>deneme için</small></h2><div class="mods" id="mods"></div></div>
   </aside>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="lib/three.min.js"></script>
+<script>window.THREE||document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"><\/script>')</script>
+<script src="lib/OrbitControls.js"></script>
+<script>(window.THREE&&THREE.OrbitControls)||document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"><\/script>')</script>
 <script>
 {
 // Parça kodları -> montaj föyündeki adlar (Cabinet Vision kodları)
@@ -162,7 +164,7 @@ const lBase=new THREE.LineBasicMaterial({color:0x3a3d42,transparent:true,opacity
 const lDim=new THREE.LineBasicMaterial({color:0x5c6066,transparent:true,opacity:.22,depthWrite:false});
 const lHot=new THREE.LineBasicMaterial({color:0x8a2a00});
 let STEPS=[],ASM=false,SI=0,ANIM=null,PLAY=null;
-let TAG=null,KOD=null,TAGI=null;
+let TAG=null,KOD=null,TAGI=null,DIGER=[],TAGOLCU=true;
 let chosen=0,DATA=null,root=null,groups={},cats={},picked=null,mode='xray',mi=0,ALL=new THREE.Box3(),ALLSZ=1;
 const goal={t:null,p:null};
 function size(){const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
@@ -180,14 +182,18 @@ function chooseModule(){
   if(DATA.kaynak==='cvj'){// iş dosyasından gelen veri: ad + yükseklik + ölçü + konum + numara ile eşleştir
     const nm=s=>slug(s||'');const ad=Q.get('ad');let C=L.map((m,i)=>i);
     const f=(fn)=>{const r=C.filter(fn);if(r.length)C=r;};
+    const odaNo=num('oda'),sert=(fn)=>{C=C.filter(fn);};
     if(ad){C=C.filter(i=>nm(L[i].ad)===nm(ad));if(!C.length)return -1;}
+    if(odaNo!=null&&L.some(m=>m.oda_no!=null))sert(i=>L[i].oda_no==null||L[i].oda_no===odaNo);
+    if(wall!=null&&L.some(m=>m.wall!=null))sert(i=>L[i].wall==null||L[i].wall===wall);
+    if(!C.length)return -1;
     if(y!=null)f(i=>Math.abs((L[i].y||0)-y)<=40);
     const want=['w','h','d'].map(num);if(want.every(v=>v!=null))f(i=>L[i].dims.every((v,k)=>Math.abs(v-want[k])<=5));
     if(C.length===1)return C[0];
-    if(x!=null){const e=C.filter(i=>Math.abs(L[i].cx-x)<=40);if(e.length===1)return e[0];}
-    if(no){const e=C.filter(i=>L[i].sira_oda===no);if(e.length===1)return e[0];}
-    if(x!=null){let b=C[0],bd=1e9;for(const i of C){const d=Math.min(Math.abs(L[i].cx-x),Math.abs(L[i].cx+400-x));if(d<bd){bd=d;b=i}}return b;}
-    return C[0];}
+    if(x!=null){const e=C.filter(i=>Math.abs(L[i].cx-x)<=40);if(e.length===1)return e[0];if(e.length>1)C=e;}
+    if(ad&&no){const e=C.filter(i=>L[i].sira_oda===no);if(e.length===1)return e[0];}
+    // Emin olunamıyorsa tahmin etme: yanlış dolabı göstermektense "bulunamadı" de
+    return -1;}
   if(x!=null){let best=-1,bd=1e9;
     L.forEach((m,i)=>{if(m.x==null||(wall&&m.wall&&m.wall!==wall))return;const d=Math.abs(m.x-x)+Math.abs((m.y||0)-(y||0));if(d<bd){bd=d;best=i}});
     if(best>=0&&bd<=40)return best;
@@ -235,7 +241,7 @@ function build(i){
 }
 function ui(){
   const M=DATA.modules[mi];
-  const own=mi===chosen,ad=own&&Q.get('ad')||'Modül '+(mi+1),oda=Q.get('odaadi')||(Q.get('oda')?'Oda '+Q.get('oda'):'');
+  const own=mi===chosen,ad=own&&Q.get('ad')||M.ad||'Modül '+(mi+1),oda=Q.get('odaadi')||DATA.oda||(Q.get('oda')?'Oda '+Q.get('oda'):'');
   $('ttl').textContent=(own&&Q.get('modul')?'#'+Q.get('modul')+' ':'')+ad;
   $('crumb').textContent=[Q.get('is')||Q.get('proje'),oda].filter(Boolean).join(' · ')||mm(M.dims)+' mm';
   $('mdl').innerHTML=dl({Proje:esc(Q.get('is')||Q.get('proje')||''),Oda:esc(oda),Modül:esc(ad),Ölçü:mm(M.dims)+' mm',
@@ -373,13 +379,17 @@ const slug=s=>String(s).toLocaleLowerCase('tr').replace(/[çğıöşü]/g,c=>({�
 function load(){
 const isd=Q.get('is')?'is-'+slug(Q.get('is'))+'/':'';
 const files=Q.get('dosya')?[Q.get('dosya')]:isd?[...(Q.get('odaadi')?[isd+'oda-'+slug(Q.get('odaadi'))+'.json']:[]),isd+'oda-'+(Q.get('oda')||1)+'.json']:['is-proje/oda-1.json'];
-const file=files[files.length-1];
-let usedFile='';async function getFile(){for(const f of files){const r=await fetch(f+'?t='+Date.now(),{cache:'no-store'});if(r.ok){usedFile=f;return r;}}throw 0;}
+let usedFile='';async function getFile(){
+  if(isd&&!Q.get('dosya')&&!Q.get('odaadi')&&Q.get('oda')){// QR'da oda adı yok: oda numarasından dosyayı is.json ile bul
+    try{const r=await fetch(isd+'is.json?t='+Date.now(),{cache:'no-store'});if(r.ok){const j=await r.json(),n=+Q.get('oda');
+      const o=(j.odalar||[]).find(o=>(o.nolar||[]).includes(n));if(o)files.unshift(isd+o.dosya);}}catch(e){}}
+  for(const f of files){const r=await fetch(f+'?t='+Date.now(),{cache:'no-store'});if(r.ok){usedFile=f;return r;}}throw 0;}
 getFile().then(async r=>{const rd=r.body.getReader(),ch=[];let n=0;
   for(;;){const {done,value}=await rd.read();if(done)break;ch.push(value);n+=value.length;$('load').textContent='Model yükleniyor… '+(n/1048576).toFixed(1)+' MB';}
   DATA=JSON.parse(await new Blob(ch).text());chosen=chooseModule();
   if(chosen<0){$('load').textContent='Bu dolap ('+(Q.get('ad')||'#'+(Q.get('modul')||'?'))+') yüklenen 3B dosyada bulunamadı. Bu işin 3B dosyası eksik ya da eski olabilir: işi Cabinet Vision\'da kaydet, yükleyici bir dakika içinde günceller. [dosya: '+usedFile+' · dolaplar: '+DATA.modules.map(m=>m.ad+' '+(m.cx??m.x)).join(', ')+' · QR: x='+(Q.get('x')||'-')+' y='+(Q.get('y')||'-')+' no='+(Q.get('modul')||'-')+']';
     $('ttl').textContent=Q.get('ad')||'Dolap bulunamadı';return;}
+  if(DATA.modules[chosen].okunamadi){$('load').textContent='Bu dolabın ('+(DATA.modules[chosen].ad||'')+') 3B modeli iş dosyasından güvenle okunamadı. Yanlış gösterilmemesi için açılmadı; lütfen montaj föyünü kullanın.';$('ttl').textContent=DATA.modules[chosen].ad||'Dolap';return;}
   if(TAG){Q.set('ad',DATA.modules[chosen].ad||'Dolap');}
   $('load').remove();build(chosen);
   if(TAG){TAGI=tagItems();apply();}
@@ -397,14 +407,19 @@ async function tagResolve(){
   if(!m)throw {msg:'Etiket kodu anlaşılamadı: '+r};
   const res=await fetch('kod/'+m[1]+'.json?t='+Date.now(),{cache:'no-store'});
   if(!res.ok)throw {msg:'Bu etiketin ('+r+') bilgisi henüz siteye yüklenmemiş. Homag raporunun Excel\'ini masaüstündeki exel klasörüne kaydedin; yükleyici açıkken 1-2 dakika içinde gelir.'};
-  KOD=await res.json();TAG=KOD.parcalar.find(p=>p.kodlar.includes(r));
-  if(!TAG)throw {msg:'Bu etiket kodu ('+r+') yüklenen raporda yok. Raporu yeniden alıp exel klasörüne kaydedin.'};
+  const raw=await res.json();
+  const isler=raw.v===2?(raw.isler||[]):[{is:raw.is,zaman:raw.zaman,parcalar:raw.parcalar||[]}];
+  const bul=isler.filter(k=>(k.parcalar||[]).some(p=>p.kodlar.includes(r)));
+  const ist=Q.get('is');let sec=bul[0];
+  if(ist){const x=bul.find(k=>slug(k.is)===slug(ist));if(x)sec=x;}
+  if(!sec)throw {msg:'Bu etiket kodu ('+r+') yüklenen raporda yok. Raporu yeniden alıp exel klasörüne kaydedin.'};
+  KOD=sec;DIGER=bul.filter(k=>k!==sec);TAG=KOD.parcalar.find(p=>p.kodlar.includes(r));
   TAG.kod=r;Q.set('is',KOD.is);Q.set('odaadi',TAG.oda);Q.set('modul',TAG.kabin);
 }
 function tagModule(){
   const L=DATA.modules,e=tagLW(),ad=nm(TAG.ad);
   let C=L.map((m,i)=>i).filter(i=>L[i].parts.some(p=>nm(p.ad)===ad&&near(pdims(p),e)));
-  if(!C.length)C=L.map((m,i)=>i).filter(i=>L[i].parts.some(p=>nm(p.ad)===ad));
+  if(!C.length){TAGOLCU=false;C=L.map((m,i)=>i).filter(i=>L[i].parts.some(p=>nm(p.ad)===ad));}
   if(C.length<2)return C.length?C[0]:-1;
   // aynı parçayı taşıyan birden çok dolap: kabin numarası sırası = dosyadaki sıra
   const ks=[...new Set(KOD.parcalar.filter(x=>x.oda===TAG.oda&&nm(x.ad)===ad&&near([x.l,x.w].sort((a,b)=>b-a),e)).map(x=>+x.kabin))].sort((a,b)=>a-b);
@@ -415,7 +430,7 @@ function tagItems(){
   const all=[];for(const c in groups)all.push(...groups[c].items);
   const ad=nm(TAG.ad),e=tagLW();
   let r=all.filter(it=>nm(it.ad||name(it.c))===ad&&near(it.dims,e));
-  if(!r.length)r=all.filter(it=>nm(it.ad||name(it.c))===ad);
+  if(!r.length){TAGOLCU=false;r=all.filter(it=>nm(it.ad||name(it.c))===ad);}
   return r;
 }
 const lTag=new THREE.LineBasicMaterial({color:0x24272c,transparent:true,opacity:.85});
@@ -431,6 +446,9 @@ function tagText(){
   $('sel').textContent=TAG.ad;$('sel').className='on';
   $('sub').textContent=[M.ad+' · Kabin '+TAG.kabin,TAG.oda,lw,st>=0?'Montajın '+(st+1)+'. adımı':''].filter(Boolean).join(' · ')+
     (TAGI.length>1?' · Bu dolapta '+TAGI.length+' eş parça var, hepsi işaretli':TAGI.length?'':' · Parça modelde bulunamadı');
+  if(!TAGOLCU&&TAGI.length)$('sub').innerHTML+='<i style="color:#c62828;font-weight:600">DİKKAT: Etiketteki ölçü ('+esc(lw)+') 3B modeldeki bu parçanın ölçüsüyle uyuşmuyor. İş sonradan değişmiş olabilir; montaj föyünden kontrol edin.</i>';
+  if(DIGER.length)$('sub').innerHTML+='<i>Bu etiket kodu başka bir işte de var: '+
+    DIGER.map(k=>'<a href="?r='+encodeURIComponent(TAG.kod)+'&is='+encodeURIComponent(k.is)+'">'+esc(k.is)+' ('+esc(k.zaman||'')+')</a>').join(', ')+'. Doğru iş bu değilse ona dokunun.</i>';
   $('pdl').innerHTML=dl({'Etiket kodu':'<b>'+esc(TAG.kod)+'</b>',Parça:esc(TAG.ad),Ölçü:esc(lw),Dolap:esc(M.ad),'Kabin no':esc(TAG.kabin),
     Oda:esc(TAG.oda),İş:esc(KOD.is),'Montaj adımı':st>=0?String(st+1)+' / '+STEPS.length:'',Malzeme:esc(TAG.malz||'')});
 }
@@ -442,7 +460,8 @@ async function scanStart(){
     STREAM=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}},audio:false});
     const v=$('vid');v.srcObject=STREAM;await v.play();
     if(!DET&&'BarcodeDetector' in window){try{if((await BarcodeDetector.getSupportedFormats()).includes('qr_code'))DET=new BarcodeDetector({formats:['qr_code']});}catch(e){}}
-    if(!DET&&!window.jsQR)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';s.onload=ok;s.onerror=no;document.head.appendChild(s);});
+    const yukle=u=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=no;document.head.appendChild(s);});
+    if(!DET&&!window.jsQR){try{await yukle('lib/jsQR.js');}catch(e){}if(!window.jsQR)await yukle('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js');}
     $('scanmsg').textContent='Etiketteki QR kodu çerçeveye getirin';
     const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
     const tick=async()=>{if($('scan').hidden)return;let t=null;
