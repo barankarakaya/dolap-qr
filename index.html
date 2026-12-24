@@ -130,7 +130,8 @@ dt{color:var(--mute)}dd{margin:0}
     <div class="box"><h2>Parçalar<small>dokun: dolapta göster</small></h2><div class="parts" id="parts"></div></div>
     <div class="box"><h2>Modül bilgisi</h2><dl id="mdl"></dl></div>
     <div class="box"><h2>Donanım ve işlemler<small>3B'de göster</small></h2><div class="tog" id="tog"></div>
-      <p class="note">Adlar Cabinet Vision kodlarından çıkarıldı; bazıları tahmini.</p></div>
+      <p class="note">Adlar Cabinet Vision kodlarından çıkarıldı; bazıları tahmini.</p>
+      <p class="note" id="deliknot" hidden style="color:#c62828;font-weight:600">Bu dolabın delik ve bağlantı bilgisi işin önceki haline ait olduğu için gösterilmiyor. İş değiştiyse S2M Center'da yeniden çalıştırın.</p></div>
     <div class="box" id="mbox"><h2>Bu dosyadaki modüller<small>deneme için</small></h2><div class="mods" id="mods"></div></div>
   </aside>
 </main>
@@ -279,6 +280,7 @@ function ui(){
   $('tog').innerHTML=CATS.filter(c=>cats[c.k]).map(c=>`<label><input type="checkbox" id="t-${c.k}" data-k="${c.k}" ${c.on?'checked':''}>${c.t}<em>${cats[c.k].n}</em></label>`).join('');
   $('mods').innerHTML=DATA.modules.map((m,i)=>`<button data-i="${i}" aria-pressed="${i===mi}">Modül ${i+1}<br><small>${mm(m.dims)}</small></button>`).join('');
   $('mbox').hidden=DATA.modules.length<2;
+  $('deliknot').hidden=!(delikDolap(M)&&!delikGecerli(M));
   apply();
 }
 function sel(it){return picked&&picked.c===it.c&&(picked.i==null||groups[it.c].items[picked.i-1]===it)}
@@ -508,7 +510,11 @@ function delikKutu(o,b){const t=o[1],w=o[2],l=o[3],d=o[4],x=o[5],y=o[6],z=o[7],r
   if(k===2)return {m:[x-r,-e,z-r],M:[x+r,dd,z+r],yuvarlak:true,eksen:1};
   return {m:[x-r,L-dd,z-r],M:[x+r,L+e,z+r],yuvarlak:true,eksen:1};}
 // Bu parçanın delik kaydı; 3B'deki parça ile kod ve ölçüsü tutmuyorsa (iş sonradan değişmiş) kullanılmaz.
-function delikKayit(M,pi){const D=DELIK&&DELIK.dolaplar&&M.no!=null?DELIK.dolaplar[M.no]:null,k=D&&D[pi],p=M.parts[pi];
+// Kayıt, dolabın parmak izi (parçaların kodu, ölçüsü, yeri) 3B'dekiyle aynıysa geçerlidir: iş S2M'den sonra değiştiyse
+// eski delikler yanlış parçaya (ör. aynı ölçüdeki öbür kapağa) çizilmesin diye hiç kullanılmaz.
+const delikDolap=M=>DELIK&&DELIK.dolaplar&&M.no!=null?DELIK.dolaplar[M.no]:null;
+const delikGecerli=M=>{const D=delikDolap(M);return !!(D&&D.imza&&M.imza&&D.imza===M.imza);};
+function delikKayit(M,pi){const D=delikGecerli(M)?delikDolap(M):null,k=D&&D[pi],p=M.parts[pi];
   return k&&p&&p.b&&k.s&&k.s[0]===p.c&&Math.abs(k.s[1]-p.b[3])<=.3&&Math.abs(k.s[2]-p.b[4])<=.3?k:null;}
 function delikCiz(M,byPi){
   M.parts.forEach((p,pi)=>{const kayit=delikKayit(M,pi);if(!kayit)return;
@@ -610,7 +616,7 @@ function tagItems(){
   const all=[];for(const c in groups)all.push(...groups[c].items);
   const ad=nm(TAG.ad),e=tagLW();
   // S2M'den gelen etiket parçanın dolaptaki sırasını da taşır: aynı ölçüdeki eş parçalar arasından tam o parça bulunur
-  if(TAG.pi!=null&&DATA.modules[mi].no===+TAG.kabin){const x=all.find(it=>it.pi===TAG.pi&&it.c===TAG.c&&near(it.dims,e,2.6));if(x)return [x];}
+  if(TAG.pi!=null&&DATA.modules[mi].no===+TAG.kabin&&KOD.imzalar&&DATA.modules[mi].imza&&KOD.imzalar[TAG.kabin]===DATA.modules[mi].imza){const x=all.find(it=>it.pi===TAG.pi&&it.c===TAG.c&&near(it.dims,e,2.6));if(x)return [x];}
   let r=all.filter(it=>nm(it.ad||name(it.c))===ad&&near(it.dims,e));
   if(!r.length){TAGOLCU=false;r=all.filter(it=>nm(it.ad||name(it.c))===ad);}
   return r;
