@@ -529,7 +529,12 @@ function delikCiz(M,byPi){
       if(k.yuvarlak&&k.eksen===2){const alt=o[7]<=1;
         if(tur[1]==='join1'&&o[2]>=12){mesh.geometry.computeBoundingBox();mesh.userData.c=mesh.geometry.boundingBox.getCenter(new THREE.Vector3());KAM.push(mesh);}   // minifix yuvası: montajda "sıkılır"
         else if(tur[0]==='join'){const pm=ekle(silindir(Math.min(o[2],9)/2*.82,26,2,[o[5],o[6],alt?-13:T+13]),delikMat(tur[1]),null);pm.visible=false;PIM.push(pm);}   // dübel / kavela pimi: yalnız montajda görünür
-        if(tur[0]==='hinge')ekle(kutuGeo(o[5]-24,o[5]+24,o[6]-17,o[6]+17,alt?-10:T,alt?0:T+10),mMetal,'hinge',false);   // menteşe gövdesi
+        if(tur[0]==='hinge'){// menteşe: tas, vida kanadı, gövde ve dolabın içine uzanan kol (kapağın menteşe kenarına göre yönlenir)
+          const cx=o[5],cy=o[6],sol=cx<p.b[3]/2,zz=(a,b)=>alt?[-b,-a]:[T+a,T+b],kx=sol?[cx-6,cx+8]:[cx-8,cx+6];let z;
+          ekle(silindir(17.5,4,2,[cx,cy,alt?-2:T+2]),mMetal,'hinge',false);
+          z=zz(0,2);ekle(kutuGeo(sol?cx-10:cx-16,sol?cx+16:cx+10,cy-31,cy+31,z[0],z[1]),mMetal,'hinge',false);
+          z=zz(2,17);ekle(kutuGeo(kx[0],kx[1],cy-11,cy+11,z[0],z[1]),mMetal,'hinge',false);
+          z=zz(17,62);ekle(kutuGeo(kx[0]+2,kx[1]-2,cy-7.5,cy+7.5,z[0],z[1]),mMetal,'hinge',false);}
         if(o[1]===9&&tur[0]==='mount'){const key=(Math.round(o[6]*2)/2)+'|'+(alt?0:1);(sira[key]??=[]).push(o);
           const kx=(Math.round(o[5]*2)/2)+'|'+(alt?0:1);(taban[kx]??=[]).push(o);}}
     }
@@ -537,7 +542,9 @@ function delikCiz(M,byPi){
     if(!hepsi.some(o=>delikTur(DELIK.adlar[o[0]],o[1])[0]==='hinge'))        // kapağın kendi vida izleri taban sayılmaz
     for(const kx in taban){const g=taban[kx].slice().sort((a,b)=>a[6]-b[6]);
       for(let i=0;i+1<g.length;i++){const dy=g[i+1][6]-g[i][6];if(dy<20||dy>50)continue;const alt=g[i][7]<=1;
-        ekle(kutuGeo(g[i][5]-7,g[i][5]+7,g[i][6]-9,g[i+1][6]+9,alt?-9:T,alt?0:T+9),mMetal,'hinge',false);i++;}}
+        const x0=g[i][5],ym=(g[i][6]+g[i+1][6])/2,zz=(a,b)=>alt?[-b,-a]:[T+a,T+b];let z=zz(0,5);       // artı biçimli taban
+        ekle(kutuGeo(x0-9,x0+9,g[i][6]-9,g[i+1][6]+9,z[0],z[1]),mMetal,'hinge',false);
+        z=zz(0,8);ekle(kutuGeo(Math.max(x0-21,0),Math.min(x0+21,p.b[3]),ym-7.5,ym+7.5,z[0],z[1]),mMetal,'hinge',false);i++;}}
     // aynı hizada dizili montaj delikleri = çekmece rayı
     for(const key in sira){const g=sira[key],xs=g.map(o=>o[5]),x0=Math.min(...xs),x1=Math.max(...xs);if(g.length<3||x1-x0<150)continue;
       const a=Math.max(x0-22,0),b=Math.min(x1+22,p.b[3]),alt=g[0][7]<=1;
