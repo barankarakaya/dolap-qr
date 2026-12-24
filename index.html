@@ -39,6 +39,11 @@ button{font:inherit;color:inherit}
 .modes[hidden]{display:none}
 .modes button{min-height:40px;padding:0 12px;border:0;border-radius:7px;background:transparent;cursor:pointer;font-size:14px}
 .modes button[aria-pressed=true]{background:var(--acc);color:#fff}
+.gor{position:absolute;left:10px;bottom:10px;display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px}
+.gor[hidden]{display:none}
+.gor button{min-height:40px;padding:0 12px;border:0;border-radius:7px;background:transparent;cursor:pointer;font-size:14px}
+.gor button[aria-pressed=true]{background:var(--acc);color:#fff}
+.hint{bottom:66px}
 button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .asmgo{position:absolute;right:10px;bottom:10px;min-height:40px;padding:0 14px;border:0;border-radius:8px;background:var(--acc);color:#fff;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.18)}
 .asmgo[hidden],.asm[hidden]{display:none}
@@ -47,6 +52,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .asm button{min-width:44px;min-height:44px;border:0;border-radius:8px;background:transparent;font-size:18px;cursor:pointer;color:inherit}
 .asm button:active{background:rgba(255,79,0,.18);background:color-mix(in srgb,var(--acc) 18%,transparent)}
 #aplay{background:var(--acc);color:#fff}
+#ahiz{font-size:14px;font-weight:600}
+#abar{position:absolute;left:10px;right:10px;top:-8px;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+#abar i{display:block;height:100%;width:0;background:var(--acc);transition:width .35s}
 #astep{min-width:64px;text-align:center;font-variant-numeric:tabular-nums;font-size:15px;font-weight:600}
 .read.asmtxt span{display:block;max-width:560px;color:inherit;font-size:15px;line-height:1.4}
 .read.asmtxt span i{display:block;font-style:normal;color:var(--mute);font-size:13px;margin-top:3px}
@@ -82,13 +90,16 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
     <div class="hint">Döndür: bir parmak · Yakınlaştır: iki parmak · Seç: parçaya dokun</div>
     <button class="asmgo" id="asmgo" hidden>▶ Montajı izle</button>
     <div class="asm" id="asm" hidden>
+      <div id="abar"><i></i></div>
       <button id="aprev" aria-label="Önceki adım">◀</button>
       <button id="aplay" aria-label="Oynat / durdur">⏵</button>
       <span id="astep">1 / 1</span>
       <button id="anext" aria-label="Sonraki adım">▶</button>
+      <button id="ahiz" aria-label="Hız">1×</button>
       <button id="aexit" aria-label="Montajdan çık">✕</button>
     </div>
     <div class="modes" hidden><button data-m="xray">Röntgen</button><button data-m="solid">Tüm modül</button><button data-m="part">Sadece parça</button></div>
+    <div class="gor" id="gor" hidden><button data-g="kati" aria-pressed="true">Katı</button><button data-g="saydam" aria-pressed="false">Saydam</button></div>
   </section>
 <style>
 aside{display:flex;flex-direction:column;gap:12px}
@@ -137,7 +148,7 @@ const CATS=[
  {k:'hinge',t:'Menteşeler',re:/^_H(GARM|GBASE|PPNL)$|HOLEMASTER/,on:true},
  {k:'pull',t:'Kulp / krom parçalar',re:/^CHROME$/,on:true},
  {k:'rail',t:'Çekmece rayları',re:/MEM$/,on:true},
- {k:'bore',t:'Raf pimi / sıra delikleri',re:/LBORE$/,on:false},
+ {k:'bore',t:'Raf pimi / sıra delikleri',re:/LBORE$/,on:true},
  {k:'gbore',t:'Diğer delikler',re:/BORE/,on:false},
  {k:'join',t:'Bağlantı elemanları (minifix, kavela)',re:/IJOINT|IJCONN|DADOCONN|BORECONN/,on:true},
  {k:'band',t:'Kenar bantları',re:/BAND|BNDEX|BNDC/,on:false},
@@ -167,12 +178,14 @@ const off={polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1};
 const mBase=new THREE.MeshStandardMaterial({color:C(0xf2f0eb),roughness:.55,...off});
 const mDoor=new THREE.MeshStandardMaterial({color:C(0xfbfaf7),roughness:.4,...off});
 const mDim=new THREE.MeshStandardMaterial({color:C(0xe9e7e2),roughness:.6,transparent:true,opacity:.12,depthWrite:false});
+const mSay=new THREE.MeshStandardMaterial({color:C(0xdfe6ee),roughness:.5,transparent:true,opacity:.2,depthWrite:false});   // saydam görünüm
 const mHot=new THREE.MeshStandardMaterial({color:C(0xff5a0a),emissive:C(0xff4f00),emissiveIntensity:.22,roughness:.45,...off});
 const mMetal=new THREE.MeshStandardMaterial({color:C(0x8c9096),roughness:.35,metalness:.6});
 const lBase=new THREE.LineBasicMaterial({color:0x3a3d42,transparent:true,opacity:.55});
 const lDim=new THREE.LineBasicMaterial({color:0x5c6066,transparent:true,opacity:.22,depthWrite:false});
 const lHot=new THREE.LineBasicMaterial({color:0x8a2a00});
 let STEPS=[],ASM=false,SI=0,ANIM=null,PLAY=null;
+let PIM=[],RAY=[],DOBJ=[],KAM=[],RAYADIM=-1,HIZ=1,OYNA=false;
 let TAG=null,KOD=null,TAGI=null,DIGER=[],TAGOLCU=true,DELIK=null;
 let chosen=0,DATA=null,root=null,groups={},cats={},picked=null,mode='xray',mi=0,ALL=new THREE.Box3(),ALLSZ=1;
 const goal={t:null,p:null};
@@ -214,7 +227,7 @@ function chooseModule(){
 function build(i){
   size();
   if(root){scene.remove(root);root.traverse(o=>{o.geometry?.dispose()});}
-  mi=i;root=new THREE.Group();scene.add(root);groups={};cats={};picked=null;
+  mi=i;root=new THREE.Group();scene.add(root);groups={};cats={};picked=null;PIM=[];RAY=[];DOBJ=[];KAM=[];
   const M=DATA.modules[i],hasDWR=M.parts.some(p=>p.c==='DWR');
   const byPi={};let pi=-1;
   for(const p of M.parts){pi++;
@@ -274,12 +287,14 @@ function paint(){
   if(TAGI&&!picked)return tagPaint();
   for(const c in groups)for(const it of groups[c].items){
     const hot=sel(it),ghost=picked&&!hot&&mode!=='solid',hide=picked&&!hot&&mode==='part';
-    it.objs.forEach(o=>{o.material=hot?mHot:ghost?mDim:it.door?mDoor:mBase;o.visible=!hide});
+    it.objs.forEach(o=>{o.material=hot?mHot:ghost?mDim:(!picked&&saydam)?mSay:it.door?mDoor:mBase;o.visible=!hide});
     it.line.material=hot?lHot:ghost?lDim:lBase;it.line.visible=!hide;}
   for(const c of CATS)cats[c.k]?.objs.forEach(o=>{const sh=o.userData.sahip,benim=!!(sh&&picked&&sel(sh));   // seçilen parçanın delikleri hep görünür
     o.visible=c.on&&(!(picked&&mode==='part')||benim);o.material=picked&&mode!=='solid'&&!benim?mDim:(o.userData.dmat||mMetal)});
+  PIM.forEach(o=>o.visible=false);
   document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
   document.querySelector('.modes').hidden=!picked;$('asmgo').classList.toggle('up',!!picked);
+  $('gor').hidden=!!picked;document.querySelectorAll('.gor button').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.g==='saydam')===saydam));
 }
 function focus(){
   const box=new THREE.Box3();
@@ -307,6 +322,8 @@ $('parts').onclick=e=>{const b=e.target.closest('button');if(!b)return;pick(pick
 $('tog').onchange=e=>{const c=CATS.find(x=>x.k===e.target.dataset.k);c.on=e.target.checked;paint();};
 $('mods').onclick=e=>{const b=e.target.closest('button');if(b)build(+b.dataset.i);};
 document.querySelector('.modes').onclick=e=>{const b=e.target.closest('button');if(!b)return;mode=b.dataset.m;paint();focus();};
+let saydam=false;
+$('gor').onclick=e=>{const b=e.target.closest('button');if(!b)return;saydam=b.dataset.g==='saydam';paint();};
 // modelde parçaya dokunarak seçme
 const ray=new THREE.Raycaster();let down=null;
 cv.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
@@ -336,12 +353,17 @@ function steps(M){
   add('Bazalar','Ön ve arka bazayı yerine takın.',take(is('FT','BT')),X);
   add('Arkalık','Arkalığı sol yan ve alt paneldeki kanallara sürün.',take(is('UB')),Y);
   add('Üst panel ve kayıtlar','Üst panel ve kayıtları kavelalarla sol yana oturtun.',take(is('TO','NA','TS')),X);
+  const dik=take(is('PT','S_DIV','DIV','VP')),dikX=dik.length?Math.min(...dik.map(it=>it.ctr.x)):-Infinity,sab=take(is('SH','FS','HP'));
+  add('Sabit raflar','Sabit rafları kavelalarla oturtup minifixleri sıkın.',sab.filter(it=>it.ctr.x<dikX),X);        // dikmenin solunda kalanlar önce
+  add('Dikme','Dikmeyi alt ve üst panele kavela ve minifixle bağlayın.',dik,Z);
+  add('Sabit raflar','Sabit rafları kavelalarla oturtup minifixleri sıkın.',sab.filter(it=>!(it.ctr.x<dikX)),X);
   add('Sağ yan','Sağ yanı kapatın; arkalığın kanala girdiğini kontrol edip bütün minifixleri sıkın.',take(is('RF')),X);
   add('Diğer gövde parçaları','Kalan gövde parçalarını yerine takın.',take(it=>!it.k&&!['AS','S_DSLAB','DWR'].includes(it.c)),Z);
-  take(is('AS')).sort((a,b)=>a.ctr.y-b.ctr.y).forEach((it,i,a)=>add('Raf'+(a.length>1?' '+(i+1):''),'Raf pimlerini takın, rafı pimlerin üzerine yatırın.',[it],Z));
+  take(is('AS')).sort((a,b)=>a.ctr.y-b.ctr.y).forEach((it,i,a)=>{add('Hareketli raf'+(a.length>1?' '+(i+1):''),'Raf pimlerini sıra deliklerine takın, rafı pimlerin üzerine yatırın.',[it],Z);if(i)S[S.length-1].tekrar=true;});
   const gk=[...new Set(all.filter(it=>it.k).map(it=>it.k))];
   const low=k=>Math.min(...all.filter(it=>it.k===k).map(it=>it.ctr.y));
   const cek=gk.filter(k=>k[0]==='c').sort((a,b)=>low(a)-low(b)),kap=gk.filter(k=>k[0]==='k').sort((a,b)=>low(a)-low(b));
+  if(RAY.length)S.push({t:'Çekmece rayları',n:'Rayları yan panellerdeki montaj deliklerine vidalayın.',items:[],dir:Z,ray:true});
   cek.forEach((k,i)=>add('Çekmece'+(cek.length>1?' '+(i+1):''),'Kasayı kurun (yanlar, ön, arka, alt), rayları takıp çekmeceyi sürün, kapağını bağlayın.',take(it=>it.k===k),Z,k));
   kap.forEach((k,i)=>add('Kapak'+(kap.length>1?' '+(i+1):''),'Menteşe tabanlarını gövdeye takın, kapağı asıp boşluklarını ayarlayın.',take(it=>it.k===k),Z,k));
   add('Diğer parçalar','Kalan parçaları yerine takın.',take(()=>true),Z);
@@ -349,42 +371,87 @@ function steps(M){
   for(const s of S){const h={};
     for(const it of s.items)for(const [a,n] of Object.entries(it.h||{}))h[a]=(h[a]||0)+n;
     if(s.k)for(const [a,n] of Object.entries(gh[s.k]||{}))h[a]=(h[a]||0)+n;
-    s.hw=Object.entries(h).map(([a,n])=>n+' × '+a).join(' · ');}
+    s.hw=s.ray?RAY.length+' × Çekmece rayı':Object.entries(h).map(([a,n])=>n+' × '+a).join(' · ');}
   return S;
 }
+const mSik=new THREE.MeshStandardMaterial({color:C(0x2f9e44),emissive:C(0x2f9e44),emissiveIntensity:.55,roughness:.4});
+const SIFIR=new THREE.Vector3(),sinir=t=>Math.max(0,Math.min(1,t)),kolay=t=>1-Math.pow(1-t,3),yumusak=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+const asmSure=s=>(s.cek?(s.tekrar?1700:2800):s.ray?1400:s.tekrar?950:1500)/HIZ;      // ilk çekmece ayrıntılı, sonrakiler daha hızlı
+// Parçanın t anında (0..1) yerinden ne kadar uzakta olduğu. Çekmece dolabın önünde kurulur, sonra raylara sürülür.
+function asmKonum(s,it,t){
+  if(s.cek){const a=kolay(sinir((t-it.gec)/.42)),b=yumusak(sinir((t-.6)/.4));
+    return it.pat.clone().multiplyScalar(1-a).addScaledVector(Z,s.cek*(1-b));}
+  if(it.mil)return it.dis.clone().multiplyScalar(.32*(1-kolay(sinir(t/.5))));          // kapak: açık halde menteşelerine gelir
+  return s.dir.clone().multiplyScalar(s.uzak*(1-kolay(sinir((t-it.gec)/(1-it.gec)))));}
+const asmAci=(it,t)=>it.mil?it.aci*(1-yumusak(sinir((t-.55)/.45))):0;                       // sonra menteşe ekseninde dönerek kapanır
+// nesneyi v kadar öteler ve (varsa) P'den geçen düşey eksen etrafında a kadar döndürür
+function asmYer(o,v,a,P){o.rotation.y=a||0;if(!a){o.position.copy(v);return;}const c=Math.cos(a),s=Math.sin(a);
+  o.position.set(v.x+P.x-(P.x*c+P.z*s),v.y,v.z+P.z-(-P.x*s+P.z*c));}
+// Kamera her adımda o ana kadar kurulan kısmı ve gelen parçayı kadraja alır; parçanın geldiği yandan bakar.
+function asmKamera(s){const kutu=new THREE.Box3();STEPS.forEach((x,j)=>{if(j<=SI&&!x.kutu.isEmpty())kutu.union(x.kutu);});if(kutu.isEmpty())kutu.copy(ALL);
+  if(s.cek)kutu.max.z+=s.cek*.75;
+  else if(s.items.length)kutu.expandByPoint(s.kutu.getCenter(new THREE.Vector3()).addScaledVector(s.dir,s.uzak*.55));
+  const c=kutu.getCenter(new THREE.Vector3()),r=kutu.getSize(new THREE.Vector3()).length()/2;
+  goal.t=c;goal.p=c.clone().add(new THREE.Vector3(s.dir.x<0?-.62:.62,s.dir.y>0?.5:.3,1).normalize().multiplyScalar(fit(r)*1.06));}
 function asmShow(i,anim=true){
-  SI=Math.max(0,Math.min(STEPS.length-1,i));ANIM=anim?{t0:performance.now(),s:STEPS[SI]}:null;
-  if(!anim)STEPS.forEach(s=>s.items.forEach(it=>asmOff(it,0)));
-  STEPS.forEach((s,j)=>{if(j!==SI)s.items.forEach(it=>asmOff(it,0))});
-  const s=STEPS[SI],r=document.querySelector('.read');r.classList.add('asmtxt');
+  SI=Math.max(0,Math.min(STEPS.length-1,i));const s=STEPS[SI];
+  // bu adımda sıkılacak minifix yuvaları: gelen parçanın kendisindekiler ve ona değen kurulu parçalardakiler
+  KAM.forEach(o=>{o.scale.setScalar(1);o.material=o.userData.dmat;});
+  const yakin=s.items.map(it=>it.kutu.clone().expandByScalar(.03));
+  ANIM={t0:anim?performance.now():-1e9,s,son:0,kam:KAM.filter(o=>{const sh=o.userData.sahip;return !!sh&&sh.adim<=SI&&(sh.adim===SI||yakin.some(k=>k.containsPoint(o.userData.c)));})};
+  const r=document.querySelector('.read');r.classList.add('asmtxt');
   $('sel').textContent='Adım '+(SI+1)+' · '+s.t;$('sel').className='on';
   $('sub').innerHTML=esc(s.n)+(s.hw?'<i>'+esc(s.hw)+'</i>':'');
-  $('astep').textContent=(SI+1)+' / '+STEPS.length;
-  asmPaint();if(ANIM)asmTick();
+  $('astep').textContent=(SI+1)+' / '+STEPS.length;$('abar').firstElementChild.style.width=((SI+1)/STEPS.length*100)+'%';
+  asmPaint();asmKamera(s);asmTick();
 }
-function asmOff(it,d){const v=it.adir.clone().multiplyScalar(d);it.objs.forEach(o=>o.position.copy(v));it.line.position.copy(v);}
 function asmPaint(){
   STEPS.forEach((s,j)=>s.items.forEach(it=>{const hot=j===SI,show=j<=SI;
     it.objs.forEach(o=>{o.visible=show;o.material=hot?mHot:it.door?mDoor:mBase});it.line.visible=show;it.line.material=hot?lHot:lBase;}));
-  for(const c of CATS)cats[c.k]?.objs.forEach(o=>o.visible=false);
-  document.querySelector('.modes').hidden=true;
+  // delikler ve bağlantılar, ait oldukları parça kurulunca görünür
+  for(const c of CATS)cats[c.k]?.objs.forEach(o=>{const sh=o.userData.sahip;o.visible=c.on&&!!sh&&sh.adim<=SI;o.material=o.userData.dmat||mMetal;});
+  PIM.forEach(o=>{const sh=o.userData.sahip;o.visible=!!sh&&sh.adim<=SI;});
+  RAY.forEach(o=>{o.visible=RAYADIM>=0&&SI>=RAYADIM;});
+  document.querySelector('.modes').hidden=true;$('gor').hidden=true;
 }
-function asmTick(){const t=Math.min(1,(performance.now()-ANIM.t0)/900),e=1-Math.pow(1-t,3),D=ALLSZ*.35*(1-e);
-  ANIM.s.items.forEach(it=>asmOff(it,D));if(t>=1)ANIM=null;}
+function asmTick(){if(!ASM||!ANIM)return;const s=ANIM.s,now=performance.now(),t=sinir((now-ANIM.t0)/asmSure(s));
+  STEPS.forEach((x,j)=>x.items.forEach(it=>{const v=j===SI?asmKonum(s,it,t):SIFIR,a=j===SI?asmAci(it,t):0;it.kay=v;it.don=a;it.objs.forEach(o=>asmYer(o,v,a,it.mil));asmYer(it.line,v,a,it.mil);}));
+  for(const o of DOBJ){const sh=o.userData.sahip;if(sh)asmYer(o,sh.kay||SIFIR,sh.don,sh.mil);}   // delik, pim, menteşe ve raylar parçasıyla birlikte gider
+  if(s.ray)RAY.forEach((o,i)=>o.position.copy(Z).multiplyScalar(.3*(1-kolay(sinir((t-Math.min(i*.05,.5))/.5)))));
+  if(t>=1){if(!ANIM.son)ANIM.son=now;const p=(now-ANIM.son)/(650/HIZ);
+    // minifixler sıkılır: yuva yeşil yanar ve bir an büyür (uzaktan da seçilsin diye)
+    for(const o of ANIM.kam){const b=p<1?1+2.4*Math.sin(Math.PI*p):1;o.material=p<1?mSik:o.userData.dmat;o.scale.setScalar(b);o.position.copy(o.userData.c).multiplyScalar(1-b);}
+    if(OYNA&&now-ANIM.son>(s.tekrar?700:1100)/HIZ){if(SI>=STEPS.length-1)asmBitis();else asmShow(SI+1);}}
+}
+function asmBitis(){asmPlay(false);const c=ALL.getCenter(new THREE.Vector3());goal.t=c;goal.p=c.clone().add(new THREE.Vector3(.5,.25,1).normalize().multiplyScalar(fit(ALLSZ/2)*1.05));
+  STEPS.forEach(s=>s.items.forEach(it=>{it.objs.forEach(o=>o.material=it.door?mDoor:mBase);it.line.material=lBase;}));   // bitince turuncu vurgu kalkar
+  $('sel').textContent='Montaj tamamlandı';$('sub').textContent=STEPS.length+' adım · tekrar izlemek için ⏵';}
 function asmStart(){picked=null;ASM=true;
-  STEPS.forEach(s=>s.items.forEach(it=>it.adir=s.dir));
-  $('asm').hidden=false;$('asmgo').hidden=true;goal.t=ALL.getCenter(new THREE.Vector3());
-  goal.p=goal.t.clone().add(cam.position.clone().sub(ctl.target).normalize().multiplyScalar(fit(ALLSZ/2)*1.15));
+  STEPS.forEach((s,j)=>{s.uzak=ALLSZ*.42;s.kutu=new THREE.Box3();s.cek=0;
+    s.items.forEach(it=>{it.adim=j;it.adir=s.dir;if(!it.kutu)it.kutu=new THREE.Box3().setFromObject(it.objs[0]);s.kutu.union(it.kutu);});
+    if(s.k&&s.k[0]==='c'&&s.items.length>1){const c=s.kutu.getCenter(new THREE.Vector3());s.cek=(s.kutu.max.z-s.kutu.min.z)+.2;
+      s.items.forEach((it,i)=>{it.gec=Math.min(i*.05,.25);it.pat=it.door?Z.clone().multiplyScalar(.2):it.ctr.clone().sub(c).multiplyScalar(1.2);if(it.pat.length()<.03)it.pat.set(0,-.12,0);});}
+    else s.items.forEach((it,i)=>{it.gec=Math.min(i*.15,.4);
+      // kapak: menteşe tasının olduğu kenar dönme eksenidir (S2M verisi varsa)
+      const M=DATA.modules[mi],p=M.parts[it.pi],kay=it.door&&it.pi!=null?delikKayit(M,it.pi):null,tas=kay&&kay.o.find(o=>delikTur(DELIK.adlar[o[0]],o[1])[0]==='hinge');
+      it.mil=null;
+      if(tas&&Math.abs(p.m[5])>.99){const x=tas[5]<p.b[3]/2?0:p.b[3];
+        it.mil=new THREE.Vector3(p.m[0]*x+p.m[3],p.m[4]*x+p.m[7],p.m[8]*x+p.m[11]).multiplyScalar(.001);
+        it.dis=new THREE.Vector3(p.m[2],p.m[6],p.m[10]).normalize();                          // kapağın dışa bakan yönü
+        const f=it.ctr.clone().sub(it.mil);it.aci=((f.z*it.dis.x-f.x*it.dis.z)>0?1:-1)*1.75;}});});
+  RAYADIM=STEPS.findIndex(s=>s.ray);let ilk=true;STEPS.forEach(s=>{if(s.cek){s.tekrar=!ilk;ilk=false;}});
+  $('asm').hidden=false;$('asmgo').hidden=true;
   asmShow(0);asmPlay(true);}
-function asmPlay(on){clearInterval(PLAY);PLAY=null;$('aplay').textContent=on?'⏸':'⏵';
-  if(on){if(SI>=STEPS.length-1)asmShow(0);PLAY=setInterval(()=>{if(SI>=STEPS.length-1)return asmPlay(false);asmShow(SI+1)},2600);}}
-function asmStop(){if(!ASM)return;ASM=false;asmPlay(false);ANIM=null;
-  STEPS.forEach(s=>s.items.forEach(it=>asmOff(it,0)));
+function asmPlay(on){OYNA=on;$('aplay').textContent=on?'⏸':'⏵';if(on&&SI>=STEPS.length-1&&ANIM&&ANIM.son)asmShow(0);}
+function asmStop(){if(!ASM)return;ASM=false;OYNA=false;ANIM=null;
+  STEPS.forEach(s=>s.items.forEach(it=>{it.kay=null;it.don=0;it.objs.forEach(o=>{o.position.set(0,0,0);o.rotation.y=0;});it.line.position.set(0,0,0);it.line.rotation.y=0;}));
+  DOBJ.forEach(o=>{o.position.set(0,0,0);o.rotation.y=0;o.scale.setScalar(1);});PIM.forEach(o=>o.visible=false);KAM.forEach(o=>o.material=o.userData.dmat);
   $('asm').hidden=true;$('asmgo').hidden=STEPS.length<2;document.querySelector('.read').classList.remove('asmtxt');}
 $('asmgo').onclick=asmStart;
 $('aprev').onclick=()=>{asmPlay(false);asmShow(SI-1)};
 $('anext').onclick=()=>{asmPlay(false);asmShow(SI+1)};
-$('aplay').onclick=()=>asmPlay(!PLAY);
+$('aplay').onclick=()=>asmPlay(!OYNA);
+$('ahiz').onclick=()=>{HIZ=HIZ===1?2:1;$('ahiz').textContent=HIZ+'×';};
 $('aexit').onclick=()=>{asmStop();apply()};
 // Dosya: is-<iş>/oda-<oda>.json (iş adı sadeleştirilir: Türkçe harf -> ASCII, boşluk -> -)
 const slug=s=>String(s).toLocaleLowerCase('tr').replace(/[çğıöşü]/g,c=>({ç:'c',ğ:'g',ı:'i',ö:'o',ş:'s',ü:'u'})[c]).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
@@ -416,13 +483,15 @@ getFile().then(async r=>{const rd=r.body.getReader(),ch=[];let n=0;
 // ---------------------------------------------------------------- S2M delikleri (minifix, kavela, montaj delikleri, kanallar)
 // delik.json: {adlar:[işlem adları], dolaplar:{kabin no:{parça sırası:{s:[kod,en,boy], o:[[ad,tür,çap/en,boy,derinlik,x,y,z,dönüş],…]}}}}
 // Konumlar panelin kendi eksenlerinde ve mm'dir; yükleyici S2M Center veritabanından alır.
-const DRENK={join1:0xd9480f,join2:0x1971c2,mount:0x2b8a3e,dado:0x495057,gbore:0x7048e8},dmat={};
+const DRENK={join1:0xd9480f,join2:0x1971c2,mount:0x2b8a3e,dado:0x495057,gbore:0x868e96,hinge:0x9c36b5,bore:0x0b7285},dmat={};
 const delikMat=k=>dmat[k]||(dmat[k]=new THREE.MeshStandardMaterial({color:C(DRENK[k]),roughness:.5}));
 function delikTur(ad,t){const a=String(ad).toLocaleUpperCase('tr');
   if(t===1)return ['dado','dado'];
   if(/M[İI]N[İI]?F[İI]X/.test(a))return ['join','join1'];
   if(/KAVELA|D[UÜ]BEL/.test(a))return ['join','join2'];
-  if(t===9||/MONTAJ|MOUNT|MENTE[SŞ]E|HINGE|RAY/.test(a))return ['mount','mount'];
+  if(/CUP|TAS|MENTE[SŞ]E|HINGE/.test(a))return ['hinge','hinge'];            // menteşe tası
+  if(/SIRA/.test(a))return ['bore','bore'];                                  // raf pimi sıra delikleri
+  if(t===9||/MONTAJ|MOUNT|RAY/.test(a))return ['mount','mount'];
   return ['gbore','gbore'];}
 // Bir işlemin panelin kendi eksenlerindeki kutusu (b: panel kutusu). Yüz deliği yüzeyden içeri, kenar deliği en yakın kenardan içeri iner.
 function delikKutu(o,b){const t=o[1],w=o[2],l=o[3],d=o[4],x=o[5],y=o[6],z=o[7],rz=o[8],W=b[3],L=b[4],T=b[5],e=.4;
@@ -443,16 +512,36 @@ function delikKayit(M,pi){const D=DELIK&&DELIK.dolaplar&&M.no!=null?DELIK.dolapl
   return k&&p&&p.b&&k.s&&k.s[0]===p.c&&Math.abs(k.s[1]-p.b[3])<=.3&&Math.abs(k.s[2]-p.b[4])<=.3?k:null;}
 function delikCiz(M,byPi){
   M.parts.forEach((p,pi)=>{const kayit=delikKayit(M,pi);if(!kayit)return;
-    const mat4=new THREE.Matrix4().set(...p.m,0,0,0,1);
-    for(const o of kayit.o){const tur=delikTur(DELIK.adlar[o[0]],o[1]),k=delikKutu(o,p.b);
+    const mat4=new THREE.Matrix4().set(...p.m,0,0,0,1),sahip=byPi[pi]||null,T=p.b[5];
+    const ekle=(g,mat,kat,say=true)=>{g.applyMatrix4(mat4);g.scale(.001,.001,.001);const mesh=new THREE.Mesh(g,mat);mesh.userData.dmat=mat;mesh.userData.sahip=sahip;root.add(mesh);DOBJ.push(mesh);
+      if(kat){(cats[kat]??={objs:[],n:0}).objs.push(mesh);if(say)cats[kat].n++;}return mesh;};
+    const kutuGeo=(x0,x1,y0,y1,z0,z1)=>new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0).translate((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);
+    const silindir=(r,h,eksen,c)=>{const g=new THREE.CylinderGeometry(r,r,h,14);if(eksen===0)g.rotateZ(Math.PI/2);else if(eksen===2)g.rotateX(Math.PI/2);return g.translate(c[0],c[1],c[2]);};
+    const sira={},taban={},hepsi=[];
+    for(const o of kayit.o){// sıralı delik: tek kayıt, boyu kadar aralıklı delik dizisidir
+      const sp=o[10]>0?o[10]:32,n=o[1]===2&&o[3]>0?(o[9]>1?o[9]:Math.round(o[3]/sp)+1):1;
+      if(n<2){hepsi.push(o);continue;}
+      const a=o[8]*Math.PI/180;for(let i=0;i<n;i++){const c=o.slice();c[3]=0;c[5]=o[5]-i*sp*Math.sin(a);c[6]=o[6]+i*sp*Math.cos(a);hepsi.push(c);}}
+    for(const o of hepsi){const tur=delikTur(DELIK.adlar[o[0]],o[1]),k=delikKutu(o,p.b);
       const s=[k.M[0]-k.m[0],k.M[1]-k.m[1],k.M[2]-k.m[2]];if(s.some(v=>!(v>0)))continue;
-      let g;
-      if(k.yuvarlak){g=new THREE.CylinderGeometry(s[(k.eksen+1)%3]/2,s[(k.eksen+1)%3]/2,s[k.eksen],14);
-        if(k.eksen===0)g.rotateZ(Math.PI/2);else if(k.eksen===2)g.rotateX(Math.PI/2);}
-      else g=new THREE.BoxGeometry(s[0],s[1],s[2]);
-      g.translate((k.m[0]+k.M[0])/2,(k.m[1]+k.M[1])/2,(k.m[2]+k.M[2])/2);g.applyMatrix4(mat4);g.scale(.001,.001,.001);
-      const mesh=new THREE.Mesh(g,delikMat(tur[1]));mesh.userData.dmat=mesh.material;mesh.userData.sahip=byPi[pi]||null;root.add(mesh);
-      (cats[tur[0]]??={objs:[],n:0}).objs.push(mesh);cats[tur[0]].n++;}
+      const c=[(k.m[0]+k.M[0])/2,(k.m[1]+k.M[1])/2,(k.m[2]+k.M[2])/2];
+      const mesh=ekle(k.yuvarlak?silindir(s[(k.eksen+1)%3]/2,s[k.eksen],k.eksen,c):new THREE.BoxGeometry(s[0],s[1],s[2]).translate(c[0],c[1],c[2]),delikMat(tur[1]),tur[0]);
+      if(k.yuvarlak&&k.eksen===2){const alt=o[7]<=1;
+        if(tur[1]==='join1'&&o[2]>=12){mesh.geometry.computeBoundingBox();mesh.userData.c=mesh.geometry.boundingBox.getCenter(new THREE.Vector3());KAM.push(mesh);}   // minifix yuvası: montajda "sıkılır"
+        else if(tur[0]==='join'){const pm=ekle(silindir(Math.min(o[2],9)/2*.82,26,2,[o[5],o[6],alt?-13:T+13]),delikMat(tur[1]),null);pm.visible=false;PIM.push(pm);}   // dübel / kavela pimi: yalnız montajda görünür
+        if(tur[0]==='hinge')ekle(kutuGeo(o[5]-24,o[5]+24,o[6]-17,o[6]+17,alt?-10:T,alt?0:T+10),mMetal,'hinge',false);   // menteşe gövdesi
+        if(o[1]===9&&tur[0]==='mount'){const key=(Math.round(o[6]*2)/2)+'|'+(alt?0:1);(sira[key]??=[]).push(o);
+          const kx=(Math.round(o[5]*2)/2)+'|'+(alt?0:1);(taban[kx]??=[]).push(o);}}
+    }
+    // üst üste iki montaj deliği (32 mm arayla) = menteşe tabanı
+    if(!hepsi.some(o=>delikTur(DELIK.adlar[o[0]],o[1])[0]==='hinge'))        // kapağın kendi vida izleri taban sayılmaz
+    for(const kx in taban){const g=taban[kx].slice().sort((a,b)=>a[6]-b[6]);
+      for(let i=0;i+1<g.length;i++){const dy=g[i+1][6]-g[i][6];if(dy<20||dy>50)continue;const alt=g[i][7]<=1;
+        ekle(kutuGeo(g[i][5]-7,g[i][5]+7,g[i][6]-9,g[i+1][6]+9,alt?-9:T,alt?0:T+9),mMetal,'hinge',false);i++;}}
+    // aynı hizada dizili montaj delikleri = çekmece rayı
+    for(const key in sira){const g=sira[key],xs=g.map(o=>o[5]),x0=Math.min(...xs),x1=Math.max(...xs);if(g.length<3||x1-x0<150)continue;
+      const a=Math.max(x0-22,0),b=Math.min(x1+22,p.b[3]),alt=g[0][7]<=1;
+      RAY.push(ekle(new THREE.BoxGeometry(b-a,44,12.5).translate((a+b)/2,g[0][6],alt?-6.25:T+6.25),mMetal,'rail'));}
   });
 }
 function delikOzet(pi){const k=pi==null?null:delikKayit(DATA.modules[mi],pi);if(!k)return '';
@@ -521,10 +610,11 @@ function tagItems(){
 }
 const lTag=new THREE.LineBasicMaterial({color:0x24272c,transparent:true,opacity:.85});
 function tagPaint(){
+  PIM.forEach(o=>o.visible=false);
   for(const c in groups)for(const it of groups[c].items){const hot=TAGI.includes(it);
     it.objs.forEach(o=>{o.visible=hot;o.material=mHot});it.line.visible=true;it.line.material=hot?lHot:lTag;}
   for(const c of CATS)cats[c.k]?.objs.forEach(o=>{const sh=o.userData.sahip;o.visible=c.on&&!!sh&&TAGI.includes(sh);if(o.userData.dmat)o.material=o.userData.dmat;});   // okutulan parçanın delikleri
-  document.querySelector('.modes').hidden=true;
+  document.querySelector('.modes').hidden=true;$('gor').hidden=true;
 }
 function tagText(){
   const M=DATA.modules[mi],st=STEPS.findIndex(s=>s.items.some(it=>TAGI.includes(it)));
