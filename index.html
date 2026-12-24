@@ -139,9 +139,10 @@ const CATS=[
  {k:'rail',t:'Çekmece rayları',re:/MEM$/,on:true},
  {k:'bore',t:'Raf pimi / sıra delikleri',re:/LBORE$/,on:false},
  {k:'gbore',t:'Diğer delikler',re:/BORE/,on:false},
- {k:'join',t:'Bağlantı elemanları (minifix, kavela)',re:/IJOINT|IJCONN|DADOCONN|BORECONN/,on:false},
+ {k:'join',t:'Bağlantı elemanları (minifix, kavela)',re:/IJOINT|IJCONN|DADOCONN|BORECONN/,on:true},
  {k:'band',t:'Kenar bantları',re:/BAND|BNDEX|BNDC/,on:false},
- {k:'dado',t:'Kanallar',re:/DADO$/,on:false}];
+ {k:'dado',t:'Kanallar',re:/DADO$/,on:true},
+ {k:'mount',t:'Montaj delikleri (ray, menteşe)',re:/(?!)/,on:true}];
 const $=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const dl=o=>Object.entries(o).filter(([,v])=>v!=null&&v!=='').map(([k,v])=>`<dt>${esc(k)}</dt><dd>${v}</dd>`).join('');
@@ -172,7 +173,7 @@ const lBase=new THREE.LineBasicMaterial({color:0x3a3d42,transparent:true,opacity
 const lDim=new THREE.LineBasicMaterial({color:0x5c6066,transparent:true,opacity:.22,depthWrite:false});
 const lHot=new THREE.LineBasicMaterial({color:0x8a2a00});
 let STEPS=[],ASM=false,SI=0,ANIM=null,PLAY=null;
-let TAG=null,KOD=null,TAGI=null,DIGER=[],TAGOLCU=true;
+let TAG=null,KOD=null,TAGI=null,DIGER=[],TAGOLCU=true,DELIK=null;
 let chosen=0,DATA=null,root=null,groups={},cats={},picked=null,mode='xray',mi=0,ALL=new THREE.Box3(),ALLSZ=1;
 const goal={t:null,p:null};
 function size(){const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
@@ -215,7 +216,8 @@ function build(i){
   if(root){scene.remove(root);root.traverse(o=>{o.geometry?.dispose()});}
   mi=i;root=new THREE.Group();scene.add(root);groups={};cats={};picked=null;
   const M=DATA.modules[i],hasDWR=M.parts.some(p=>p.c==='DWR');
-  for(const p of M.parts){
+  const byPi={};let pi=-1;
+  for(const p of M.parts){pi++;
     const c=p.c;if(!c||c==='WALL')continue;if(p.ad&&!DESC[c])DESC[c]=p.ad;
     let g,ng;
     if(p.b){// sade biçim: yerel kutu + dönüşüm matrisi (mm)
@@ -229,10 +231,11 @@ function build(i){
     const mesh=new THREE.Mesh(ng,panel?mBase:mMetal);root.add(mesh);
     if(panel){ng.computeBoundingBox();const b=ng.boundingBox,v=b.getSize(new THREE.Vector3()),ctr=b.getCenter(new THREE.Vector3());
       const line=new THREE.LineSegments(new THREE.EdgesGeometry(g,30),lBase);root.add(line);
-      const it={c,objs:[mesh],line,ctr,dims:[v.x,v.y,v.z].map(x=>x*1000).sort((a,b)=>b-a),door:c==='S_DSLAB'||c==='DWR',k:p.k||null,h:p.h||null,ad:p.ad||''};
-      mesh.userData.it=it;(groups[c]??={items:[]}).items.push(it);}
+      const it={c,objs:[mesh],line,ctr,dims:[v.x,v.y,v.z].map(x=>x*1000).sort((a,b)=>b-a),door:c==='S_DSLAB'||c==='DWR',k:p.k||null,h:p.h||null,ad:p.ad||'',pi};
+      mesh.userData.it=it;byPi[pi]=it;(groups[c]??={items:[]}).items.push(it);}
     else{const k=CATS.find(x=>x.re.test(c));if(!k){mesh.visible=false;continue}(cats[k.k]??={objs:[],n:0}).objs.push(mesh);cats[k.k].n++;}
   }
+  delikCiz(M,byPi);
   for(const c in groups)groups[c].items.sort((a,b)=>b.ctr.y-a.ctr.y||a.ctr.x-b.ctr.x);
   const box=new THREE.Box3().setFromObject(root),ctr=box.getCenter(new THREE.Vector3()),dim=box.getSize(new THREE.Vector3()),sz=dim.length();
   ALL.copy(box);ALLSZ=sz;
@@ -273,7 +276,8 @@ function paint(){
     const hot=sel(it),ghost=picked&&!hot&&mode!=='solid',hide=picked&&!hot&&mode==='part';
     it.objs.forEach(o=>{o.material=hot?mHot:ghost?mDim:it.door?mDoor:mBase;o.visible=!hide});
     it.line.material=hot?lHot:ghost?lDim:lBase;it.line.visible=!hide;}
-  for(const c of CATS)cats[c.k]?.objs.forEach(o=>{o.visible=c.on&&!(picked&&mode==='part');o.material=picked&&mode!=='solid'?mDim:mMetal});
+  for(const c of CATS)cats[c.k]?.objs.forEach(o=>{const sh=o.userData.sahip,benim=!!(sh&&picked&&sel(sh));   // seçilen parçanın delikleri hep görünür
+    o.visible=c.on&&(!(picked&&mode==='part')||benim);o.material=picked&&mode!=='solid'&&!benim?mDim:(o.userData.dmat||mMetal)});
   document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
   document.querySelector('.modes').hidden=!picked;$('asmgo').classList.toggle('up',!!picked);
 }
@@ -292,7 +296,7 @@ function apply(){
     s.textContent=lab;s.className='on';
     $('sub').textContent=mm(it[0].dims)+' mm'+(it.length>1?' · '+it.length+' adet':'');
     $('pdl').innerHTML=dl({Parça:`<b>${esc(lab)}</b>`,Kod:esc(picked.c+(picked.i&&G.items.length>1?'-'+picked.i:'')),Ölçü:mm(it[0].dims)+' mm',
-      Adet:picked.i&&G.items.length>1?'1 / '+G.items.length:String(it.length),Modül:esc(Q.get('ad')||'Modül '+(mi+1))});}
+      Adet:picked.i&&G.items.length>1?'1 / '+G.items.length:String(it.length),Modül:esc(Q.get('ad')||'Modül '+(mi+1)),Delikler:esc(delikOzet(it[0].pi))});}
   else if(TAGI)tagText();
   else{s.textContent='Bir parça seç';s.className='';$('sub').textContent='Listeden seç ya da modelde parçaya dokun';
     $('pdl').innerHTML=dl({Parça:'Henüz seçilmedi'});}
@@ -394,7 +398,11 @@ let usedFile='';async function getFile(){
   for(const f of files){const r=await fetch(f+'?t='+Date.now(),{cache:'no-store'});if(r.ok){usedFile=f;return r;}}throw 0;}
 getFile().then(async r=>{const rd=r.body.getReader(),ch=[];let n=0;
   for(;;){const {done,value}=await rd.read();if(done)break;ch.push(value);n+=value.length;$('load').textContent='Model yükleniyor… '+(n/1048576).toFixed(1)+' MB';}
-  DATA=JSON.parse(await new Blob(ch).text());chosen=chooseModule();
+  DATA=JSON.parse(await new Blob(ch).text());
+  if(isd){try{const r2=await fetch(isd+'delik.json?t='+Date.now(),{cache:'no-store'});if(r2.ok)DELIK=await r2.json();}catch(e){DELIK=null;}}   // S2M delikleri (yoksa sorun değil)
+  chosen=chooseModule();
+  if(chosen<0&&TAG){$('load').textContent='Bu etiketin parçası ('+TAG.ad+', Kabin '+TAG.kabin+') 3B modelde güvenle eşleştirilemedi. Yanlış dolap göstermemek için açılmadı; montaj föyünü kullanın. İş sonradan değiştiyse Cabinet Vision\'da kaydedip Homag raporunu yeniden alın.';
+    $('ttl').textContent=TAG.ad+' · Kabin '+TAG.kabin;return;}
   if(chosen<0){$('load').textContent='Bu dolap ('+(Q.get('ad')||'#'+(Q.get('modul')||'?'))+') yüklenen 3B dosyada bulunamadı. Bu işin 3B dosyası eksik ya da eski olabilir: işi Cabinet Vision\'da kaydet, yükleyici bir dakika içinde günceller. [dosya: '+usedFile+' · dolaplar: '+DATA.modules.map(m=>m.ad+' '+(m.cx??m.x)).join(', ')+' · QR: x='+(Q.get('x')||'-')+' y='+(Q.get('y')||'-')+' no='+(Q.get('modul')||'-')+']';
     $('ttl').textContent=Q.get('ad')||'Dolap bulunamadı';return;}
   if(DATA.modules[chosen].okunamadi){$('load').textContent='Bu dolabın ('+(DATA.modules[chosen].ad||'')+') 3B modeli iş dosyasından güvenle okunamadı. Yanlış gösterilmemesi için açılmadı; lütfen montaj föyünü kullanın.';$('ttl').textContent=DATA.modules[chosen].ad||'Dolap';return;}
@@ -405,38 +413,108 @@ getFile().then(async r=>{const rd=r.body.getReader(),ch=[];let n=0;
 }).catch(e=>{if(e instanceof Error&&DATA){$('load').textContent='Model açılırken hata: '+e.message;return;}
   $('load').textContent='Bu odanın 3B dosyası bulunamadı ('+files.join(' / ')+'). İşi Cabinet Vision\'da kaydet ve yükleyici programın açık olduğundan emin ol; yükleme bir iki dakika sürebilir.'});
 }
+// ---------------------------------------------------------------- S2M delikleri (minifix, kavela, montaj delikleri, kanallar)
+// delik.json: {adlar:[işlem adları], dolaplar:{kabin no:{parça sırası:{s:[kod,en,boy], o:[[ad,tür,çap/en,boy,derinlik,x,y,z,dönüş],…]}}}}
+// Konumlar panelin kendi eksenlerinde ve mm'dir; yükleyici S2M Center veritabanından alır.
+const DRENK={join1:0xd9480f,join2:0x1971c2,mount:0x2b8a3e,dado:0x495057,gbore:0x7048e8},dmat={};
+const delikMat=k=>dmat[k]||(dmat[k]=new THREE.MeshStandardMaterial({color:C(DRENK[k]),roughness:.5}));
+function delikTur(ad,t){const a=String(ad).toLocaleUpperCase('tr');
+  if(t===1)return ['dado','dado'];
+  if(/M[İI]N[İI]?F[İI]X/.test(a))return ['join','join1'];
+  if(/KAVELA|D[UÜ]BEL/.test(a))return ['join','join2'];
+  if(t===9||/MONTAJ|MOUNT|MENTE[SŞ]E|HINGE|RAY/.test(a))return ['mount','mount'];
+  return ['gbore','gbore'];}
+// Bir işlemin panelin kendi eksenlerindeki kutusu (b: panel kutusu). Yüz deliği yüzeyden içeri, kenar deliği en yakın kenardan içeri iner.
+function delikKutu(o,b){const t=o[1],w=o[2],l=o[3],d=o[4],x=o[5],y=o[6],z=o[7],rz=o[8],W=b[3],L=b[4],T=b[5],e=.4;
+  if(t===1){// kanal: (x,y)'den başlar; dönüş 0 iken boyu -y, eni +x yönündedir
+    const a=rz*Math.PI/180,cs=Math.round(Math.cos(a)),sn=Math.round(Math.sin(a));
+    const xs=[x,x+sn*l,x+cs*w,x+sn*l+cs*w],ys=[y,y-cs*l,y+sn*w,y-cs*l+sn*w],dd=Math.max(d,1);
+    return {m:[Math.max(Math.min(...xs),0),Math.max(Math.min(...ys),0),z<T/2?-e:T-dd],M:[Math.min(Math.max(...xs),W),Math.min(Math.max(...ys),L),z<T/2?dd:T+e],yuvarlak:false};}
+  const r=Math.max(w,2)/2,dd=Math.max(d,1.5);
+  if(z<=1)return {m:[x-r,y-r,-e],M:[x+r,y+r,dd],yuvarlak:true,eksen:2};
+  if(z>=T-1)return {m:[x-r,y-r,T-dd],M:[x+r,y+r,T+e],yuvarlak:true,eksen:2};
+  const u=[x,W-x,y,L-y],k=u.indexOf(Math.min(...u));
+  if(k===0)return {m:[-e,y-r,z-r],M:[dd,y+r,z+r],yuvarlak:true,eksen:0};
+  if(k===1)return {m:[W-dd,y-r,z-r],M:[W+e,y+r,z+r],yuvarlak:true,eksen:0};
+  if(k===2)return {m:[x-r,-e,z-r],M:[x+r,dd,z+r],yuvarlak:true,eksen:1};
+  return {m:[x-r,L-dd,z-r],M:[x+r,L+e,z+r],yuvarlak:true,eksen:1};}
+// Bu parçanın delik kaydı; 3B'deki parça ile kod ve ölçüsü tutmuyorsa (iş sonradan değişmiş) kullanılmaz.
+function delikKayit(M,pi){const D=DELIK&&DELIK.dolaplar&&M.no!=null?DELIK.dolaplar[M.no]:null,k=D&&D[pi],p=M.parts[pi];
+  return k&&p&&p.b&&k.s&&k.s[0]===p.c&&Math.abs(k.s[1]-p.b[3])<=.3&&Math.abs(k.s[2]-p.b[4])<=.3?k:null;}
+function delikCiz(M,byPi){
+  M.parts.forEach((p,pi)=>{const kayit=delikKayit(M,pi);if(!kayit)return;
+    const mat4=new THREE.Matrix4().set(...p.m,0,0,0,1);
+    for(const o of kayit.o){const tur=delikTur(DELIK.adlar[o[0]],o[1]),k=delikKutu(o,p.b);
+      const s=[k.M[0]-k.m[0],k.M[1]-k.m[1],k.M[2]-k.m[2]];if(s.some(v=>!(v>0)))continue;
+      let g;
+      if(k.yuvarlak){g=new THREE.CylinderGeometry(s[(k.eksen+1)%3]/2,s[(k.eksen+1)%3]/2,s[k.eksen],14);
+        if(k.eksen===0)g.rotateZ(Math.PI/2);else if(k.eksen===2)g.rotateX(Math.PI/2);}
+      else g=new THREE.BoxGeometry(s[0],s[1],s[2]);
+      g.translate((k.m[0]+k.M[0])/2,(k.m[1]+k.M[1])/2,(k.m[2]+k.M[2])/2);g.applyMatrix4(mat4);g.scale(.001,.001,.001);
+      const mesh=new THREE.Mesh(g,delikMat(tur[1]));mesh.userData.dmat=mesh.material;mesh.userData.sahip=byPi[pi]||null;root.add(mesh);
+      (cats[tur[0]]??={objs:[],n:0}).objs.push(mesh);cats[tur[0]].n++;}
+  });
+}
+function delikOzet(pi){const k=pi==null?null:delikKayit(DATA.modules[mi],pi);if(!k)return '';
+  const s={};for(const o of k.o){const a=DELIK.adlar[o[0]]+(o[1]===1?'':' Ø'+o[2]);s[a]=(s[a]||0)+1;}
+  return Object.entries(s).map(([a,n])=>n+' × '+a).join(' · ');}
 // ---------------------------------------------------------------- etiket (R kodu) ile parça bulma
 const nm=s=>slug(s||'').replace(/-/g,'');
 const pdims=p=>[p.b[3]-p.b[0],p.b[4]-p.b[1],p.b[5]-p.b[2]].map(Math.abs).sort((a,b)=>b-a);
 const near=(d,e,t=1)=>Math.abs(d[0]-e[0])<=t&&Math.abs(d[1]-e[1])<=t;
 const tagLW=()=>[TAG.l,TAG.w].sort((a,b)=>b-a);
 async function tagResolve(){
-  const r=(Q.get('r')||'').toLowerCase().trim(),m=r.match(/^(r\d+)[a-z]\d+$/);
+  const r=(Q.get('r')||'').toLowerCase().trim(),m=r.match(/^r(\d+)[a-z](\d+)$/);
   if(!m)throw {msg:'Etiket kodu anlaşılamadı: '+r};
-  const res=await fetch('kod/'+m[1]+'.json?t='+Date.now(),{cache:'no-store'});
-  if(!res.ok)throw {msg:'Bu etiketin ('+r+') bilgisi henüz siteye yüklenmemiş. Homag raporunun Excel\'ini masaüstündeki exel klasörüne kaydedin; yükleyici açıkken 1-2 dakika içinde gelir.'};
-  const raw=await res.json();
-  const isler=raw.v===2?(raw.isler||[]):[{is:raw.is,zaman:raw.zaman,parcalar:raw.parcalar||[]}];
-  const bul=isler.filter(k=>(k.parcalar||[]).some(p=>p.kodlar.includes(r)));
+  // Etiketteki harf makineye göre değişir (p, f, b): aynı çalıştırma ve aynı parça numarası aynı parçadır.
+  const ayni=k=>{const x=String(k).toLowerCase().match(/^r(\d+)[a-z+](\d+)$/);return !!x&&+x[1]===+m[1]&&+x[2]===+m[2];};
+  let isler=[],dosya=false;
+  for(const d of [...new Set(['r'+m[1],'r'+(+m[1])])]){   // "r04" ve "r4" aynı çalıştırma
+    const res=await fetch('kod/'+d+'.json?t='+Date.now(),{cache:'no-store'});if(!res.ok)continue;dosya=true;
+    const raw=await res.json();isler=isler.concat(raw.v===2?(raw.isler||[]):[{is:raw.is,zaman:raw.zaman,parcalar:raw.parcalar||[]}]);}
+  if(!dosya)throw {msg:'Bu etiketin ('+r+') bilgisi siteye yüklenmemiş. Etiketin çıktığı iş S2M Center\'da çalıştırılırken yükleyici programın o bilgisayarda açık olması gerekir (ya da Homag raporunun Excel\'i exel klasörüne kaydedilir).'};
+  const bul=isler.filter(k=>(k.parcalar||[]).some(p=>(p.kodlar||[]).some(ayni)));
   const ist=Q.get('is');let sec=bul[0];
   if(ist){const x=bul.find(k=>slug(k.is)===slug(ist));if(x)sec=x;}
   if(!sec)throw {msg:'Bu etiket kodu ('+r+') yüklenen raporda yok. Raporu yeniden alıp exel klasörüne kaydedin.'};
-  KOD=sec;DIGER=bul.filter(k=>k!==sec);TAG=KOD.parcalar.find(p=>p.kodlar.includes(r));
+  KOD=sec;DIGER=bul.filter(k=>k!==sec);TAG=KOD.parcalar.find(p=>(p.kodlar||[]).some(ayni));
   TAG.kod=r;Q.set('is',KOD.is);Q.set('odaadi',TAG.oda);Q.set('modul',TAG.kabin);
 }
 function tagModule(){
-  const L=DATA.modules,e=tagLW(),ad=nm(TAG.ad);
-  let C=L.map((m,i)=>i).filter(i=>L[i].parts.some(p=>nm(p.ad)===ad&&near(pdims(p),e)));
-  if(!C.length){TAGOLCU=false;C=L.map((m,i)=>i).filter(i=>L[i].parts.some(p=>nm(p.ad)===ad));}
-  if(C.length<2)return C.length?C[0]:-1;
-  // aynı parçayı taşıyan birden çok dolap: kabin numarası sırası = dosyadaki sıra
-  const ks=[...new Set(KOD.parcalar.filter(x=>x.oda===TAG.oda&&nm(x.ad)===ad&&near([x.l,x.w].sort((a,b)=>b-a),e)).map(x=>+x.kabin))].sort((a,b)=>a-b);
+  const L=DATA.modules,e=tagLW(),ad=nm(TAG.ad),kn=+TAG.kabin;
+  const var_=(i,olcu,a=ad,d=e)=>L[i].parts.some(p=>nm(p.ad)===a&&(!olcu||near(pdims(p),d)));
+  // 3.4: dolap, etiketteki kabin numarasıyla doğrudan bulunur (yükleyici her dolabın numarasını yazar)
+  if(Number.isFinite(kn)&&L.some(m=>m.no!=null)){
+    const yer={};L.forEach((m,i)=>{if(m.no!=null)yer[m.no]=(m.no in yer)?-1:i;});   // aynı numara iki dolapta: -1
+    // güvenlik: numaralar raporla tutuyor mu? Rapordaki her kabinin parçaları aynı numaralı dolapta (ad + ölçü) bulunmalı.
+    let top=0,bul=0;
+    for(const x of KOD.parcalar){if(x.oda!==TAG.oda)continue;const j=yer[+x.kabin];if(j==null||j<0||L[j].okunamadi)continue;
+      top++;if(var_(j,true,nm(x.ad),[x.l,x.w].sort((a,b)=>b-a)))bul++;}
+    const i=yer[kn];
+    if(i>=0&&L[i].okunamadi)return i;                 // okunamayan dolap: load() nedenini söyler, başka dolap gösterilmez
+    if(top&&bul>=top*.9){                             // numaralar tutuyor: sıraya değil numaraya güven
+      if(i>=0){if(var_(i,true))return i;
+        if(var_(i,false)){TAGOLCU=false;return i;}
+        return -1;}                                   // parça bu dolapta yok: başka dolap gösterme
+      if(i==null&&L.every(m=>m.no!=null))return -1;   // bu kabin numarası bu odada yok
+    }
+  }
+  // kabin numarası olmayan eski yüklemeler: ad + ölçü, gerekirse sıra ile
+  let olcu=true,C=L.map((m,i)=>i).filter(i=>var_(i,true));
+  if(!C.length){olcu=false;TAGOLCU=false;C=L.map((m,i)=>i).filter(i=>var_(i,false));}
+  if(!C.length)return -1;
+  // bu parçayı taşıyan dolaplar: rapordaki kabin numarası sırası = dosyadaki sıra varsayılır
+  const ks=[...new Set(KOD.parcalar.filter(x=>x.oda===TAG.oda&&nm(x.ad)===ad&&(!olcu||near([x.l,x.w].sort((a,b)=>b-a),e))).map(x=>+x.kabin))].sort((a,b)=>a-b);
   C.sort((a,b)=>(L[a].sira||a)-(L[b].sira||b));
-  return C[Math.max(0,Math.min(C.length-1,ks.indexOf(+TAG.kabin)))];
+  // rapordaki dolap sayısı ile 3B'deki tutmuyorsa (ör. bir dolap okunamadıysa) sıra güvenilmez: tahmin etme
+  const k=ks.indexOf(kn);if(k<0||ks.length!==C.length)return -1;
+  return C[k];
 }
 function tagItems(){
   const all=[];for(const c in groups)all.push(...groups[c].items);
   const ad=nm(TAG.ad),e=tagLW();
+  // S2M'den gelen etiket parçanın dolaptaki sırasını da taşır: aynı ölçüdeki eş parçalar arasından tam o parça bulunur
+  if(TAG.pi!=null&&DATA.modules[mi].no===+TAG.kabin){const x=all.find(it=>it.pi===TAG.pi&&it.c===TAG.c&&near(it.dims,e,2.6));if(x)return [x];}
   let r=all.filter(it=>nm(it.ad||name(it.c))===ad&&near(it.dims,e));
   if(!r.length){TAGOLCU=false;r=all.filter(it=>nm(it.ad||name(it.c))===ad);}
   return r;
@@ -445,7 +523,7 @@ const lTag=new THREE.LineBasicMaterial({color:0x24272c,transparent:true,opacity:
 function tagPaint(){
   for(const c in groups)for(const it of groups[c].items){const hot=TAGI.includes(it);
     it.objs.forEach(o=>{o.visible=hot;o.material=mHot});it.line.visible=true;it.line.material=hot?lHot:lTag;}
-  for(const c of CATS)cats[c.k]?.objs.forEach(o=>o.visible=false);
+  for(const c of CATS)cats[c.k]?.objs.forEach(o=>{const sh=o.userData.sahip;o.visible=c.on&&!!sh&&TAGI.includes(sh);if(o.userData.dmat)o.material=o.userData.dmat;});   // okutulan parçanın delikleri
   document.querySelector('.modes').hidden=true;
 }
 function tagText(){
@@ -458,7 +536,7 @@ function tagText(){
   if(DIGER.length)$('sub').innerHTML+='<i>Bu etiket kodu başka bir işte de var: '+
     DIGER.map(k=>'<a href="?r='+encodeURIComponent(TAG.kod)+'&is='+encodeURIComponent(k.is)+'">'+esc(k.is)+' ('+esc(k.zaman||'')+')</a>').join(', ')+'. Doğru iş bu değilse ona dokunun.</i>';
   $('pdl').innerHTML=dl({'Etiket kodu':'<b>'+esc(TAG.kod)+'</b>',Parça:esc(TAG.ad),Ölçü:esc(lw),Dolap:esc(M.ad),'Kabin no':esc(TAG.kabin),
-    Oda:esc(TAG.oda),İş:esc(KOD.is),'Montaj adımı':st>=0?String(st+1)+' / '+STEPS.length:'',Malzeme:esc(TAG.malz||'')});
+    Oda:esc(TAG.oda),İş:esc(KOD.is),'Montaj adımı':st>=0?String(st+1)+' / '+STEPS.length:'',Malzeme:esc(TAG.malz||''),Delikler:TAGI.length?esc(delikOzet(TAGI[0].pi)):''});
 }
 // ---------------------------------------------------------------- kamera ile etiket okuma
 let DET=null,STREAM=null;
