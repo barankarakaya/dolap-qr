@@ -666,7 +666,7 @@ async function scanStart(){
 function scanStop(keep){STREAM?.getTracks().forEach(t=>t.stop());STREAM=null;$('vid').srcObject=null;if(!keep)$('scan').hidden=true;}
 function scanGot(t){
   if(/^r\d+[a-z]\d+$/i.test(t)){if(navigator.vibrate)navigator.vibrate(60);scanStop();location.href=location.pathname+'?r='+encodeURIComponent(t.toLowerCase());return true;}
-  if(/^https?:\/\/([^/]*github\.io\/dolap-qr|([a-z0-9-]+\.)?velpaqr\.com)\//i.test(t)){scanStop();location.href=t;return true;}
+  if(/^https?:\/\/([^/]*github\.io\/dolap-qr|(www\.)?velpaqr\.com)\//i.test(t)){scanStop();location.href=t;return true;}
   $('scanmsg').textContent='Bu QR bir parça etiketi değil ('+t.slice(0,30)+'). Parçanın etiketini okutun.';return false;
 }
 $('scanbtn').onclick=scanStart;$('scanbig').onclick=scanStart;$('scanx').onclick=()=>scanStop();
