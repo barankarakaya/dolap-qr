@@ -186,7 +186,7 @@ const lBase=new THREE.LineBasicMaterial({color:0x3a3d42,transparent:true,opacity
 const lDim=new THREE.LineBasicMaterial({color:0x5c6066,transparent:true,opacity:.22,depthWrite:false});
 const lHot=new THREE.LineBasicMaterial({color:0x8a2a00});
 let STEPS=[],ASM=false,SI=0,ANIM=null,PLAY=null;
-let PIM=[],RAY=[],DOBJ=[],KAM=[],RAYADIM=-1,HIZ=1,OYNA=false;
+let PIM=[],RAY=[],DOBJ=[],KAM=[],RAYADIM=-1,HIZ=1,OYNA=false,ADET={minifix:0,kavela:0,j1:0,j2:0};
 let TAG=null,KOD=null,TAGI=null,DIGER=[],TAGOLCU=true,DELIK=null;
 let chosen=0,DATA=null,root=null,groups={},cats={},picked=null,mode='xray',mi=0,ALL=new THREE.Box3(),ALLSZ=1;
 const goal={t:null,p:null};
@@ -228,7 +228,7 @@ function chooseModule(){
 function build(i){
   size();
   if(root){scene.remove(root);root.traverse(o=>{o.geometry?.dispose()});}
-  mi=i;root=new THREE.Group();scene.add(root);groups={};cats={};picked=null;PIM=[];RAY=[];DOBJ=[];KAM=[];
+  mi=i;root=new THREE.Group();scene.add(root);groups={};cats={};picked=null;PIM=[];RAY=[];DOBJ=[];KAM=[];ADET={minifix:0,kavela:0,j1:0,j2:0};
   const M=DATA.modules[i],hasDWR=M.parts.some(p=>p.c==='DWR');
   const byPi={};let pi=-1;
   for(const p of M.parts){pi++;
@@ -277,7 +277,7 @@ function ui(){
     const n=G.items.length,d=G.items[0].dims;
     html.push(`<button data-h="${c}"><span>${esc(name(c))}</span><small>${esc(c)}${n>1?' · '+n+' adet':''}</small><em>${mm(d.slice(0,2))}</em></button>`);}
   $('parts').innerHTML=html.join('');
-  $('tog').innerHTML=CATS.filter(c=>cats[c.k]).map(c=>`<label><input type="checkbox" id="t-${c.k}" data-k="${c.k}" ${c.on?'checked':''}>${c.t}<em>${cats[c.k].n}</em></label>`).join('');
+  $('tog').innerHTML=CATS.filter(c=>cats[c.k]).map(c=>`<label><input type="checkbox" id="t-${c.k}" data-k="${c.k}" ${c.on?'checked':''}>${c.t}<em>${adetYaz(c.k)}</em></label>`).join('');
   $('mods').innerHTML=DATA.modules.map((m,i)=>`<button data-i="${i}" aria-pressed="${i===mi}">Modül ${i+1}<br><small>${mm(m.dims)}</small></button>`).join('');
   $('mbox').hidden=DATA.modules.length<2;
   $('deliknot').hidden=!(delikDolap(M)&&!delikGecerli(M));
@@ -531,6 +531,8 @@ function delikCiz(M,byPi){
     for(const o of hepsi){const tur=delikTur(DELIK.adlar[o[0]],o[1]),k=delikKutu(o,p.b);
       const s=[k.M[0]-k.m[0],k.M[1]-k.m[1],k.M[2]-k.m[2]];if(s.some(v=>!(v>0)))continue;
       const c=[(k.m[0]+k.M[0])/2,(k.m[1]+k.M[1])/2,(k.m[2]+k.M[2])/2];
+      if(tur[1]==='join1'){ADET.j1++;if(k.yuvarlak&&k.eksen===2&&o[2]>=12)ADET.minifix++;}
+      else if(tur[1]==='join2'){ADET.j2++;if(k.yuvarlak&&k.eksen!==2)ADET.kavela++;}
       const mesh=ekle(k.yuvarlak?silindir(s[(k.eksen+1)%3]/2,s[k.eksen],k.eksen,c):new THREE.BoxGeometry(s[0],s[1],s[2]).translate(c[0],c[1],c[2]),delikMat(tur[1]),tur[0]);
       if(k.yuvarlak&&k.eksen===2){const alt=o[7]<=1;
         if(tur[1]==='join1'&&o[2]>=12){mesh.geometry.computeBoundingBox();mesh.userData.c=mesh.geometry.boundingBox.getCenter(new THREE.Vector3());KAM.push(mesh);}   // minifix yuvası: montajda "sıkılır"
@@ -557,8 +559,17 @@ function delikCiz(M,byPi){
       RAY.push(ekle(new THREE.BoxGeometry(b-a,44,12.5).translate((a+b)/2,g[0][6],alt?-6.25:T+6.25),mMetal,'rail'));}
   });
 }
+// S2M'deki İngilizce işlem adlarının Türkçesi (atölyenin kendi verdiği adlara dokunulmaz)
+const DELIK_TR=[[/mount\s*hole/i,'Montaj deliği'],[/cup\s*hole/i,'Menteşe tası'],[/primary\s*hole/i,'ana delik'],[/secondary\s*hole/i,'ikinci delik'],
+  [/line\s*bore/i,'Sıralı delik'],[/\bholes?\b/i,'delik'],[/\bdado\b/i,'Kanal'],[/\bpocket\b/i,'Cep'],[/\broute\b/i,'Freze'],[/\bbore\b/i,'Delik']];
+const delikAd=a=>{let s=String(a);for(const [r,t] of DELIK_TR)s=s.replace(r,t);return s;};
+// "Donanım ve işlemler" kutusundaki adet: bağlantıda delik değil takım sayısı
+function adetYaz(k){const n=cats[k].n;if(k!=='join'||!(ADET.j1+ADET.j2))return n;
+  if((ADET.j1&&!ADET.minifix)||(ADET.j2&&!ADET.kavela))return n+' delik';       // takım ayırt edilemedi: delik sayısı olduğu açıkça yazılır
+  return [ADET.minifix&&ADET.minifix+' minifix',ADET.kavela&&ADET.kavela+' kavela'].filter(Boolean).join(' · ');}
 function delikOzet(pi){const k=pi==null?null:delikKayit(DATA.modules[mi],pi);if(!k)return '';
-  const s={};for(const o of k.o){const a=DELIK.adlar[o[0]]+(o[1]===1?'':' Ø'+o[2]);s[a]=(s[a]||0)+1;}
+  const s={};for(const o of k.o){const a=delikAd(DELIK.adlar[o[0]])+(o[1]===1?'':' Ø'+o[2]);
+    const sp=o[10]>0?o[10]:32,n=o[1]===2&&o[3]>0?(o[9]>1?o[9]:Math.round(o[3]/sp)+1):1;s[a]=(s[a]||0)+n;}   // sıralı delik: dizideki delik sayısı
   return Object.entries(s).map(([a,n])=>n+' × '+a).join(' · ');}
 // ---------------------------------------------------------------- etiket (R kodu) ile parça bulma
 const nm=s=>slug(s||'').replace(/-/g,'');
@@ -666,7 +677,7 @@ async function scanStart(){
 function scanStop(keep){STREAM?.getTracks().forEach(t=>t.stop());STREAM=null;$('vid').srcObject=null;if(!keep)$('scan').hidden=true;}
 function scanGot(t){
   if(/^r\d+[a-z]\d+$/i.test(t)){if(navigator.vibrate)navigator.vibrate(60);scanStop();location.href=location.pathname+'?r='+encodeURIComponent(t.toLowerCase());return true;}
-  if(/^https?:\/\/([^/]*github\.io\/dolap-qr|(www\.)?velpaqr\.com)\//i.test(t)){scanStop();location.href=t;return true;}
+  if(/^https?:\/\/([^/]*github\.io\/dolap-qr|([a-z0-9-]+\.)?velpaqr\.com)\//i.test(t)){scanStop();location.href=t;return true;}
   $('scanmsg').textContent='Bu QR bir parça etiketi değil ('+t.slice(0,30)+'). Parçanın etiketini okutun.';return false;
 }
 $('scanbtn').onclick=scanStart;$('scanbig').onclick=scanStart;$('scanx').onclick=()=>scanStop();
